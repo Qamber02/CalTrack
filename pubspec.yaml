@@ -1,0 +1,62 @@
+name: caltracker
+description: "Personal AI-powered calorie and nutrition tracker with a Groq-backed food scanner."
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State management (no codegen — plain providers only).
+  flutter_riverpod: 2.5.1
+
+  # Navigation
+  go_router: 14.2.7
+
+  # Local persistence. Hand-written SQL + mappers, no build_runner step.
+  sqflite: 2.3.3+1
+  path: ^1.9.1
+  path_provider: 2.1.4
+
+  # Networking to api.groq.com — the only outbound host in this app.
+  dio: 5.6.0
+
+  # Keystore / EncryptedSharedPreferences backed secret storage for the API key.
+  flutter_secure_storage: 9.2.2
+
+  # Camera capture + gallery selection.
+  camera: 0.11.0+2
+  image_picker: 1.1.2
+
+  # Downscale + re-encode. Re-encoding is what strips EXIF/GPS from food photos.
+  flutter_image_compress: 2.3.0
+
+  # Charts for the insights surface. Hero rings are hand-painted.
+  fl_chart: 0.69.0
+
+  # Staged scan animation.
+  flutter_animate: 4.5.0
+
+  # Formatting and hashing.
+  intl: 0.19.0
+  crypto: 3.0.5
+
+  # Optional biometric app lock (off by default).
+  local_auth: 2.3.0
+
+  cupertino_icons: 1.0.8
+  flutter_markdown: ^0.7.7+1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: 4.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/icon/app_logo.png

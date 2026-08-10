@@ -1,0 +1,27 @@
+# Secrets — the Groq key is entered in-app and stored in the platform keystore.
+# Nothing key-related should ever be committed.
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+key.properties
+
+# Dart / Flutter
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+pubspec.lock
+
+# Generated / IDE
+*.g.dart
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Local database snapshots pulled off a device for debugging
+*.sqlite
+*.db

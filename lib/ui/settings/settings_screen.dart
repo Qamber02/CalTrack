@@ -1,0 +1,575 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:local_auth/local_auth.dart';
+
+import '../../ai/ai_router.dart';
+import '../../ai/provider_config.dart';
+import '../../core/services/image_processing_service.dart';
+import '../../core/theme/tokens.dart';
+import '../../data/db/database_helper.dart';
+import '../../providers/providers.dart';
+import '../widgets/app_widgets.dart';
+
+class SettingsScreen extends ConsumerStatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  /// One controller per provider, disposed together.
+  final Map<AiProvider, TextEditingController> _keyControllers =
+      <AiProvider, TextEditingController>{
+    for (final AiProvider p in AiProvider.values) p: TextEditingController(),
+  };
+
+  AiProvider? _testingProvider;
+
+  @override
+  void dispose() {
+    for (final TextEditingController controller in _keyControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _saveApiKey(AiProvider provider) async {
+    final String key = _keyControllers[provider]!.text.trim();
+    if (key.isEmpty) return;
+
+    await ref.read(settingsProvider.notifier).setApiKey(provider, key);
+    _keyControllers[provider]!.clear();
+    // The model listing is per-account, so a new key invalidates the cache.
+    ref.invalidate(availableModelsProvider(provider));
+
+    if (!mounted) return;
+    FocusScope.of(context).unfocus();
+    _snack('${provider.displayName} key saved securely.');
+  }
+
+  Future<void> _clearApiKey(AiProvider provider) async {
+    await ref.read(settingsProvider.notifier).clearApiKey(provider);
+    ref.invalidate(availableModelsProvider(provider));
+    if (!mounted) return;
+    _snack('${provider.displayName} key cleared.');
+  }
+
+  /// Probes the provider and reports a specific verdict.
+  ///
+  /// Exists because "You're offline" was indistinguishable from a missing
+  /// permission, a DNS failure, a bad key, and a blocked host.
+  Future<void> _testConnection(AiProvider provider) async {
+    setState(() => _testingProvider = provider);
+    try {
+      final AiConnectionTestResult result =
+          await ref.read(aiRouterProvider).testConnection(provider);
+      if (!mounted) return;
+      _snack(
+        '${provider.displayName}: ${result.summary}',
+        isError: !result.ok,
+      );
+    } finally {
+      if (mounted) setState(() => _testingProvider = null);
+    }
+  }
+
+  void _snack(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: isError ? context.colors.danger : null,
+          duration: Duration(seconds: isError ? 6 : 3),
+        ),
+      );
+  }
+
+  Future<void> _purgeThumbnailsNow() async {
+    final int count = await ImageProcessingService.purgeOldThumbnails(0);
+    if (!mounted) return;
+    _snack('Purged $count cached thumbnails.');
+  }
+
+  Future<void> _exportDataAsJson() async {
+    try {
+      final db = await DatabaseHelper.instance;
+      final Map<String, Object?> exportMap = <String, Object?>{
+        'version': 1,
+        'exportedAt': DateTime.now().toIso8601String(),
+        'profile': await db.query('profile'),
+        'meals': await db.query('meal'),
+        'entries': await db.query('food_entry'),
+        'weight': await db.query('weight_log'),
+        'water': await db.query('water_log'),
+      };
+
+      final String jsonStr =
+          const JsonEncoder.withIndent('  ').convert(exportMap);
+
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: const Text('Exported JSON'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(child: SelectableText(jsonStr)),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } on Exception catch (e) {
+      if (!mounted) return;
+      _snack('Export failed: $e', isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppSettings settings = ref.watch(settingsProvider);
+
+    return ScreenScaffold(
+      title: 'Settings',
+      slivers: <Widget>[
+        SliverPageSection(
+          children: <Widget>[
+            AppCard(
+              child: Row(
+                children: <Widget>[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(Radii.md),
+                    child: Image.asset(
+                      'assets/icon/app_logo.png',
+                      width: 52,
+                      height: 52,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(width: Space.lg),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text('CalTrack', style: context.text.headlineSmall),
+                        const SizedBox(height: Space.xxs),
+                        Text(
+                          'Personal AI Calorie & Nutrition Tracker',
+                          style: context.text.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SectionHeader(label: 'AI providers'),
+            _ProviderOrderCard(settings: settings),
+            for (final AiProvider provider in AiProvider.values)
+              _ProviderCard(
+                provider: provider,
+                settings: settings,
+                controller: _keyControllers[provider]!,
+                isTesting: _testingProvider == provider,
+                onSave: () => _saveApiKey(provider),
+                onClear: () => _clearApiKey(provider),
+                onTest: () => _testConnection(provider),
+              ),
+            const SectionHeader(label: 'Preferences'),
+            _PreferencesCard(
+              settings: settings,
+              onPurge: _purgeThumbnailsNow,
+              onNotify: _snack,
+            ),
+            const SectionHeader(label: 'Data'),
+            AppCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: const Icon(Icons.download_rounded),
+                title: const Text('Export data as JSON'),
+                subtitle: const Text('Local export of diary and profile'),
+                onTap: _exportDataAsJson,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Preferred provider and the resulting fallback order.
+class _ProviderOrderCard extends ConsumerWidget {
+  const _ProviderOrderCard({required this.settings});
+
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final TextTheme textTheme = context.text;
+    final AppColors colors = context.colors;
+    final List<AiProvider> configured = settings.configuredProviders;
+
+    return AppCard(
+      elevated: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text('Preferred provider', style: textTheme.titleMedium),
+          const SizedBox(height: Space.xs),
+          Text(
+            'Scans try this provider first. If it fails, the next configured '
+            'provider is tried automatically.',
+            style: textTheme.bodySmall,
+          ),
+          const SizedBox(height: Space.md),
+          DropdownButtonFormField<AiProvider>(
+            initialValue: settings.preferredProvider,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'First choice'),
+            items: <DropdownMenuItem<AiProvider>>[
+              for (final AiProvider p in AiProvider.values)
+                DropdownMenuItem<AiProvider>(
+                  value: p,
+                  child: Text(
+                    settings.hasKeyFor(p)
+                        ? p.displayName
+                        : '${p.displayName} (no key)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (AiProvider? value) {
+              if (value != null) {
+                ref.read(settingsProvider.notifier).setPreferredProvider(value);
+              }
+            },
+          ),
+          const SizedBox(height: Space.md),
+          if (configured.isEmpty)
+            Text(
+              'No API keys saved yet. Add at least one below to enable AI '
+              'scanning.',
+              style: textTheme.bodySmall?.copyWith(color: colors.danger),
+            )
+          else
+            Wrap(
+              spacing: Space.xs,
+              runSpacing: Space.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                Text('Order:', style: textTheme.bodySmall),
+                for (int i = 0; i < configured.length; i++) ...<Widget>[
+                  if (i > 0)
+                    Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 14,
+                      color: colors.textTertiary,
+                    ),
+                  Chip(
+                    label: Text(configured[i].displayName),
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor:
+                        i == 0 ? colors.accentSoft : colors.surfaceElevated,
+                  ),
+                ],
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Key entry, status, model picker, and connection test for one provider.
+class _ProviderCard extends ConsumerWidget {
+  const _ProviderCard({
+    required this.provider,
+    required this.settings,
+    required this.controller,
+    required this.isTesting,
+    required this.onSave,
+    required this.onClear,
+    required this.onTest,
+  });
+
+  final AiProvider provider;
+  final AppSettings settings;
+  final TextEditingController controller;
+  final bool isTesting;
+  final VoidCallback onSave;
+  final VoidCallback onClear;
+  final VoidCallback onTest;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppColors colors = context.colors;
+    final TextTheme textTheme = context.text;
+    final bool hasKey = settings.hasKeyFor(provider);
+    final String? masked = settings.maskedApiKeyFor(provider);
+
+    return AppCard(
+      accentBorder: settings.preferredProvider == provider && hasKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: Space.sm,
+                height: Space.sm,
+                decoration: BoxDecoration(
+                  color: hasKey ? colors.success : colors.textTertiary,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: Space.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      provider.displayName,
+                      style: textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (hasKey)
+                      Text(
+                        'Active key configured',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colors.success,
+                          fontSize: 11,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (masked != null)
+                Flexible(
+                  child: Text(
+                    masked,
+                    style: textTheme.bodySmall?.copyWith(
+                      fontFamily: 'monospace',
+                      color: colors.textTertiary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: Space.md),
+          TextField(
+            controller: controller,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              hintText: provider.config.keyHint,
+              labelText: hasKey ? 'Replace key' : 'API key',
+            ),
+          ),
+          const SizedBox(height: Space.md),
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: <Widget>[
+              FilledButton(onPressed: onSave, child: const Text('Save')),
+              OutlinedButton(
+                onPressed: hasKey ? onClear : null,
+                child: const Text('Clear'),
+              ),
+              OutlinedButton.icon(
+                onPressed: hasKey && !isTesting ? onTest : null,
+                icon: isTesting
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.wifi_tethering_rounded, size: 16),
+                label: const Text('Test'),
+              ),
+            ],
+          ),
+          if (hasKey) ...<Widget>[
+            const Divider(),
+            _ModelPicker(provider: provider, settings: settings),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Vision model selector, populated from the provider's live listing.
+class _ModelPicker extends ConsumerWidget {
+  const _ModelPicker({required this.provider, required this.settings});
+
+  final AiProvider provider;
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final TextTheme textTheme = context.text;
+    final AppColors colors = context.colors;
+    final String selected = settings.visionModelFor(provider);
+
+    return ref.watch(availableModelsProvider(provider)).when(
+          loading: () => Row(
+            children: <Widget>[
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: Space.sm),
+              Text('Loading models…', style: textTheme.bodySmall),
+            ],
+          ),
+          // Surfaced rather than swallowed: an empty dropdown with no
+          // explanation was actively misleading while the app had no network.
+          error: (Object error, StackTrace stack) => Row(
+            children: <Widget>[
+              Icon(Icons.error_outline_rounded, size: 16, color: colors.danger),
+              const SizedBox(width: Space.sm),
+              Expanded(
+                child: Text(
+                  "Couldn't load models. Using $selected.",
+                  style: textTheme.bodySmall?.copyWith(color: colors.danger),
+                ),
+              ),
+            ],
+          ),
+          data: (List<AiModelInfo> models) {
+            final List<String> visionIds = models
+                .where((AiModelInfo m) => m.isVision && m.active)
+                .map((AiModelInfo m) => m.id)
+                .toList();
+
+            // Always include the stored selection so the dropdown has a valid
+            // value even when the probe does not list it.
+            if (!visionIds.contains(selected)) visionIds.insert(0, selected);
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                DropdownButtonFormField<String>(
+                  initialValue: selected,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Vision model'),
+                  items: <DropdownMenuItem<String>>[
+                    for (final String id in visionIds)
+                      DropdownMenuItem<String>(
+                        value: id,
+                        child: Text(id, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (String? value) {
+                    if (value != null) {
+                      ref
+                          .read(settingsProvider.notifier)
+                          .setVisionModel(provider, value);
+                    }
+                  },
+                ),
+                const SizedBox(height: Space.xs),
+                Text(
+                  '${visionIds.length} image-capable model(s) available.',
+                  style: textTheme.bodySmall,
+                ),
+              ],
+            );
+          },
+        );
+  }
+}
+
+class _PreferencesCard extends ConsumerWidget {
+  const _PreferencesCard({
+    required this.settings,
+    required this.onPurge,
+    required this.onNotify,
+  });
+
+  final AppSettings settings;
+  final VoidCallback onPurge;
+  final void Function(String message, {bool isError}) onNotify;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: <Widget>[
+          ListTile(
+            title: const Text('Theme'),
+            trailing: DropdownButton<String>(
+              value: settings.themeMode,
+              underline: const SizedBox.shrink(),
+              items: const <DropdownMenuItem<String>>[
+                DropdownMenuItem<String>(value: 'system', child: Text('System')),
+                DropdownMenuItem<String>(value: 'light', child: Text('Light')),
+                DropdownMenuItem<String>(value: 'dark', child: Text('Dark')),
+              ],
+              onChanged: (String? value) {
+                if (value != null) {
+                  ref.read(settingsProvider.notifier).setThemeMode(value);
+                }
+              },
+            ),
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            title: const Text('Retain photo thumbnails'),
+            subtitle: const Text('Stores 512px thumbnails locally for history'),
+            value: settings.retainImage,
+            onChanged: (bool value) {
+              ref.read(settingsProvider.notifier).setRetainImage(value);
+            },
+          ),
+          const Divider(height: 1),
+          ListTile(
+            title: const Text('Purge thumbnails'),
+            subtitle: const Text('Deletes all stored image thumbnails'),
+            trailing: OutlinedButton(
+              onPressed: onPurge,
+              child: const Text('Purge'),
+            ),
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            title: const Text('Biometric lock'),
+            subtitle: const Text('Require fingerprint or face unlock on open'),
+            value: settings.biometricEnabled,
+            onChanged: (bool value) async {
+              if (value) {
+                final LocalAuthentication auth = LocalAuthentication();
+                final bool canCheck = await auth.canCheckBiometrics;
+                if (!canCheck) {
+                  onNotify(
+                    'Biometrics are not available on this device.',
+                    isError: true,
+                  );
+                  return;
+                }
+              }
+              await ref
+                  .read(settingsProvider.notifier)
+                  .setBiometricEnabled(value);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
