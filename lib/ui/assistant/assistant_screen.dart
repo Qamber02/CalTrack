@@ -128,7 +128,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                           margin: const EdgeInsets.only(bottom: Space.md),
                           padding: const EdgeInsets.all(Space.md),
                           constraints: BoxConstraints(
-                            maxWidth: MediaQuery.sizeOf(context).width * 0.82,
+                            maxWidth: MediaQuery.sizeOf(context).width * 0.90,
                           ),
                           decoration: BoxDecoration(
                             color: isUser
@@ -149,37 +149,56 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                                     fontWeight: FontWeight.w500,
                                   ),
                                 )
-                              : MarkdownBody(
-                                  data: msg.content,
-                                  selectable: true,
-                                  styleSheet: MarkdownStyleSheet(
-                                    p: textTheme.bodyLarge?.copyWith(
-                                      color: colors.textPrimary,
-                                      height: 1.45,
-                                    ),
-                                    h1: textTheme.titleLarge?.copyWith(
-                                      color: colors.textPrimary,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                    h2: textTheme.titleMedium?.copyWith(
-                                      color: colors.textPrimary,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                    h3: textTheme.titleSmall?.copyWith(
-                                      color: colors.textPrimary,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                    strong: TextStyle(
-                                      color: colors.textPrimary,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                    listBullet: textTheme.bodyLarge?.copyWith(
-                                      color: colors.accent,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                    code: TextStyle(
-                                      color: colors.accent,
-                                      backgroundColor: colors.surface,
+                              : SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: MarkdownBody(
+                                    data: _sanitizeMarkdownTables(msg.content),
+                                    selectable: true,
+                                    styleSheet: MarkdownStyleSheet(
+                                      p: textTheme.bodyLarge?.copyWith(
+                                        color: colors.textPrimary,
+                                        height: 1.45,
+                                      ),
+                                      h1: textTheme.titleLarge?.copyWith(
+                                        color: colors.textPrimary,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                      h2: textTheme.titleMedium?.copyWith(
+                                        color: colors.textPrimary,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                      h3: textTheme.titleSmall?.copyWith(
+                                        color: colors.textPrimary,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                      strong: TextStyle(
+                                        color: colors.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                      listBullet: textTheme.bodyLarge?.copyWith(
+                                        color: colors.accent,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                      code: TextStyle(
+                                        color: colors.accent,
+                                        backgroundColor: colors.surface,
+                                      ),
+                                      tableColumnWidth: const IntrinsicColumnWidth(),
+                                      tableCellsPadding: const EdgeInsets.symmetric(
+                                        horizontal: Space.sm,
+                                        vertical: Space.xs,
+                                      ),
+                                      tableBorder: TableBorder.all(
+                                        color: colors.border,
+                                        width: 1,
+                                      ),
+                                      tableHead: textTheme.bodyMedium?.copyWith(
+                                        color: colors.accent,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                      tableBody: textTheme.bodyMedium?.copyWith(
+                                        color: colors.textPrimary,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -235,4 +254,61 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
       ),
     );
   }
+}
+
+/// Automatically converts markdown table blocks (| ... |) into bulleted lists so
+/// wide tables do not get squeezed vertically into 1-character columns on mobile.
+String _sanitizeMarkdownTables(String text) {
+  if (!text.contains('|')) return text;
+  final List<String> lines = text.split('\n');
+  final List<String> result = <String>[];
+  List<String>? headers;
+  bool inTable = false;
+
+  for (final String line in lines) {
+    final String trimmed = line.trim();
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      final List<String> cells = trimmed
+          .split('|')
+          .map((String c) => c.trim())
+          .where((String c) => c.isNotEmpty)
+          .toList();
+
+      if (cells.every((String c) => RegExp(r'^:?-+:?$').hasMatch(c))) {
+        // Table divider line
+        inTable = true;
+        continue;
+      }
+
+      if (!inTable && headers == null) {
+        headers = cells;
+        inTable = true;
+        continue;
+      }
+
+      if (headers != null && cells.isNotEmpty) {
+        final String title = cells.first;
+        final List<String> details = <String>[];
+        for (int i = 1; i < cells.length; i++) {
+          final String headerLabel = i < headers.length ? headers[i] : '';
+          final String val = cells[i];
+          if (headerLabel.isNotEmpty) {
+            details.add('$headerLabel: $val');
+          } else {
+            details.add(val);
+          }
+        }
+        result.add('- **$title**: ${details.join(' · ')}');
+      } else {
+        result.add(line);
+      }
+    } else {
+      if (inTable) {
+        headers = null;
+        inTable = false;
+      }
+      result.add(line);
+    }
+  }
+  return result.join('\n');
 }
