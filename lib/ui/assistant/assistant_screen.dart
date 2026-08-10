@@ -149,11 +149,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                                     fontWeight: FontWeight.w500,
                                   ),
                                 )
-                              : SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: MarkdownBody(
-                                    data: _sanitizeMarkdownTables(msg.content),
-                                    selectable: true,
+                              : MarkdownBody(
+                                  data: _sanitizeMarkdownTables(msg.content),
+                                  selectable: true,
                                     styleSheet: MarkdownStyleSheet(
                                       p: textTheme.bodyLarge?.copyWith(
                                         color: colors.textPrimary,
@@ -201,7 +199,6 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                                       ),
                                     ),
                                   ),
-                                ),
                         ),
                       );
                     },
