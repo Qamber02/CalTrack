@@ -237,6 +237,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SectionHeader(label: 'Data'),
             AppCard(
+              glass: true,
               padding: EdgeInsets.zero,
               child: Column(
                 children: <Widget>[
@@ -277,6 +278,7 @@ class _UsageCard extends ConsumerWidget {
     final AsyncValue<AiUsageSummary> async = ref.watch(aiUsageSummaryProvider);
 
     return AppCard(
+      glass: true,
       child: switch (async) {
         AsyncData<AiUsageSummary>(:final AiUsageSummary value) =>
           _body(context, value),
@@ -378,6 +380,7 @@ class _ProviderOrderCard extends ConsumerWidget {
 
     return AppCard(
       elevated: true,
+      glass: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -475,6 +478,7 @@ class _ProviderCard extends ConsumerWidget {
     final String? masked = settings.maskedApiKeyFor(provider);
 
     return AppCard(
+      glass: true,
       accentBorder: settings.preferredProvider == provider && hasKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -725,6 +729,7 @@ class _PreferencesCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return AppCard(
+      glass: true,
       padding: EdgeInsets.zero,
       child: Column(
         children: <Widget>[
@@ -817,42 +822,93 @@ class _ProfileMetricsCard extends ConsumerWidget {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Icon(Icons.person_outline_rounded, color: colors.accent),
-                  const SizedBox(width: Space.xs),
+                  Container(
+                    padding: const EdgeInsets.all(Space.xs),
+                    decoration: BoxDecoration(
+                      color: colors.accent.withAlpha(30),
+                      borderRadius: BorderRadius.circular(Radii.sm),
+                    ),
+                    child: Icon(Icons.person_rounded, color: colors.accent, size: 20),
+                  ),
+                  const SizedBox(width: Space.sm),
                   Expanded(
                     child: Text('Body Metrics & Targets', style: textTheme.titleMedium),
                   ),
                   OutlinedButton.icon(
-                    onPressed: () => _showEditProfileDialog(context, ref, profile),
-                    icon: const Icon(Icons.edit_rounded, size: 16),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Space.md,
+                        vertical: Space.xs,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => _showEditProfileSheet(context, profile),
+                    icon: const Icon(Icons.edit_rounded, size: 14),
                     label: const Text('Edit'),
                   ),
                 ],
               ),
-              const SizedBox(height: Space.sm),
-              StatRow(
-                label: 'Height',
-                value: '${profile.heightCm.round()} cm',
+              const SizedBox(height: Space.md),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: _MetricTile(
+                      label: 'Height',
+                      value: '${profile.heightCm.round()}',
+                      unit: 'cm',
+                      icon: Icons.height_rounded,
+                    ),
+                  ),
+                  const SizedBox(width: Space.xs),
+                  Expanded(
+                    child: _MetricTile(
+                      label: 'Weight',
+                      value: '${profile.weightKg}',
+                      unit: 'kg',
+                      icon: Icons.monitor_weight_outlined,
+                    ),
+                  ),
+                  const SizedBox(width: Space.xs),
+                  Expanded(
+                    child: _MetricTile(
+                      label: 'Target',
+                      value: '${profile.targetWeightKg}',
+                      unit: 'kg',
+                      icon: Icons.flag_outlined,
+                    ),
+                  ),
+                ],
               ),
-              StatRow(
-                label: 'Current weight',
-                value: '${profile.weightKg} kg',
-              ),
-              StatRow(
-                label: 'Target weight',
-                value: '${profile.targetWeightKg} kg',
-              ),
-              StatRow(
-                label: 'Age / Sex',
-                value: '${profile.age} yrs · ${profile.sex.name.toUpperCase()}',
-              ),
-              StatRow(
-                label: 'Primary Goal',
-                value: profile.goal.label,
-              ),
-              StatRow(
-                label: 'Activity Level',
-                value: profile.activityLevel.label,
+              const SizedBox(height: Space.md),
+              Container(
+                padding: const EdgeInsets.all(Space.md),
+                decoration: BoxDecoration(
+                  color: colors.surfaceElevated.withAlpha(140),
+                  borderRadius: BorderRadius.circular(Radii.md),
+                  border: Border.all(color: colors.border.withAlpha(100)),
+                ),
+                child: Column(
+                  children: <Widget>[
+                    _DetailRow(
+                      icon: Icons.cake_outlined,
+                      label: 'Age / Sex',
+                      value: '${profile.age} yrs · ${profile.sex.name.toUpperCase()}',
+                    ),
+                    Divider(height: Space.md, color: colors.border.withAlpha(80)),
+                    _DetailRow(
+                      icon: Icons.track_changes_rounded,
+                      label: 'Goal',
+                      value: profile.goal.label,
+                    ),
+                    Divider(height: Space.md, color: colors.border.withAlpha(80)),
+                    _DetailRow(
+                      icon: Icons.directions_run_rounded,
+                      label: 'Activity',
+                      value: profile.activityLevel.label,
+                    ),
+                  ],
+                ),
               ),
             ],
           );
@@ -862,158 +918,334 @@ class _ProfileMetricsCard extends ConsumerWidget {
   }
 }
 
-Future<void> _showEditProfileDialog(
-  BuildContext context,
-  WidgetRef ref,
-  Profile profile,
-) async {
-  final TextEditingController ageCtrl = TextEditingController(text: '${profile.age}');
-  final TextEditingController heightCtrl = TextEditingController(text: '${profile.heightCm}');
-  final TextEditingController weightCtrl = TextEditingController(text: '${profile.weightKg}');
-  final TextEditingController targetWeightCtrl =
-      TextEditingController(text: '${profile.targetWeightKg}');
+class _MetricTile extends StatelessWidget {
+  const _MetricTile({
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.icon,
+  });
 
-  BiologicalSex selectedSex = profile.sex;
-  ActivityLevel selectedActivity = profile.activityLevel;
-  WeightGoal selectedGoal = profile.goal;
+  final String label;
+  final String value;
+  final String unit;
+  final IconData icon;
 
-  await showDialog<void>(
-    context: context,
-    builder: (BuildContext context) => StatefulBuilder(
-      builder: (BuildContext context, StateSetter setState) {
-        return AlertDialog(
-          title: const Text('Edit Profile & Body Metrics'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextField(
-                        controller: ageCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Age (years)'),
-                      ),
-                    ),
-                    const SizedBox(width: Space.md),
-                    Expanded(
-                      child: DropdownButtonFormField<BiologicalSex>(
-                        initialValue: selectedSex,
-                        decoration: const InputDecoration(labelText: 'Sex'),
-                        items: BiologicalSex.values.map((BiologicalSex s) {
-                          return DropdownMenuItem<BiologicalSex>(
-                            value: s,
-                            child: Text(s.name.toUpperCase()),
-                          );
-                        }).toList(),
-                        onChanged: (BiologicalSex? s) {
-                          if (s != null) setState(() => selectedSex = s);
-                        },
-                      ),
-                    ),
-                  ],
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
+    final TextTheme textTheme = context.text;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.md),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated.withAlpha(140),
+        borderRadius: BorderRadius.circular(Radii.md),
+        border: Border.all(color: colors.border.withAlpha(100)),
+      ),
+      child: Column(
+        children: <Widget>[
+          Icon(icon, size: 18, color: colors.textTertiary),
+          const SizedBox(height: Space.xxs),
+          Text(label, style: textTheme.labelSmall),
+          const SizedBox(height: Space.xxs),
+          RichText(
+            textAlign: TextAlign.center,
+            text: TextSpan(
+              children: <TextSpan>[
+                TextSpan(
+                  text: value,
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colors.textPrimary,
+                  ),
                 ),
-                const SizedBox(height: Space.sm),
-                TextField(
-                  controller: heightCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Height (cm)'),
-                ),
-                const SizedBox(height: Space.sm),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextField(
-                        controller: weightCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: 'Current Weight (kg)'),
-                      ),
-                    ),
-                    const SizedBox(width: Space.md),
-                    Expanded(
-                      child: TextField(
-                        controller: targetWeightCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: 'Target Weight (kg)'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: Space.sm),
-                DropdownButtonFormField<WeightGoal>(
-                  initialValue: selectedGoal,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Primary Goal'),
-                  items: WeightGoal.values.map((WeightGoal g) {
-                    return DropdownMenuItem<WeightGoal>(
-                      value: g,
-                      child: Text(g.label),
-                    );
-                  }).toList(),
-                  onChanged: (WeightGoal? g) {
-                    if (g != null) setState(() => selectedGoal = g);
-                  },
-                ),
-                const SizedBox(height: Space.sm),
-                DropdownButtonFormField<ActivityLevel>(
-                  initialValue: selectedActivity,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Activity Level'),
-                  items: ActivityLevel.values.map((ActivityLevel a) {
-                    return DropdownMenuItem<ActivityLevel>(
-                      value: a,
-                      child: Text(a.label, overflow: TextOverflow.ellipsis),
-                    );
-                  }).toList(),
-                  onChanged: (ActivityLevel? a) {
-                    if (a != null) setState(() => selectedActivity = a);
-                  },
+                TextSpan(
+                  text: ' $unit',
+                  style: textTheme.bodySmall?.copyWith(color: colors.textSecondary),
                 ),
               ],
             ),
           ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
+    final TextTheme textTheme = context.text;
+
+    return Row(
+      children: <Widget>[
+        Icon(icon, size: 16, color: colors.accent),
+        const SizedBox(width: Space.sm),
+        Text(label, style: textTheme.bodySmall?.copyWith(color: colors.textSecondary)),
+        const SizedBox(width: Space.md),
+        Expanded(
+          child: Text(
+            value,
+            style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            textAlign: TextAlign.right,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _showEditProfileSheet(BuildContext context, Profile profile) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (BuildContext context) => _EditProfileBottomSheet(profile: profile),
+  );
+}
+
+class _EditProfileBottomSheet extends ConsumerStatefulWidget {
+  const _EditProfileBottomSheet({required this.profile});
+
+  final Profile profile;
+
+  @override
+  ConsumerState<_EditProfileBottomSheet> createState() =>
+      __EditProfileBottomSheetState();
+}
+
+class __EditProfileBottomSheetState
+    extends ConsumerState<_EditProfileBottomSheet> {
+  late final TextEditingController _ageCtrl;
+  late final TextEditingController _heightCtrl;
+  late final TextEditingController _weightCtrl;
+  late final TextEditingController _targetWeightCtrl;
+
+  late BiologicalSex _sex;
+  late ActivityLevel _activity;
+  late WeightGoal _goal;
+
+  @override
+  void initState() {
+    super.initState();
+    _ageCtrl = TextEditingController(text: '${widget.profile.age}');
+    _heightCtrl = TextEditingController(text: '${widget.profile.heightCm}');
+    _weightCtrl = TextEditingController(text: '${widget.profile.weightKg}');
+    _targetWeightCtrl =
+        TextEditingController(text: '${widget.profile.targetWeightKg}');
+
+    _sex = widget.profile.sex;
+    _activity = widget.profile.activityLevel;
+    _goal = widget.profile.goal;
+  }
+
+  @override
+  void dispose() {
+    _ageCtrl.dispose();
+    _heightCtrl.dispose();
+    _weightCtrl.dispose();
+    _targetWeightCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final int? age = int.tryParse(_ageCtrl.text.trim());
+    final double? height = double.tryParse(_heightCtrl.text.trim());
+    final double? weight = double.tryParse(_weightCtrl.text.trim());
+    final double? targetWeight = double.tryParse(_targetWeightCtrl.text.trim());
+
+    if (age != null && height != null && weight != null && targetWeight != null) {
+      final Profile updated = widget.profile.copyWith(
+        age: age,
+        sex: _sex,
+        heightCm: height,
+        weightKg: weight,
+        targetWeightKg: targetWeight,
+        activityLevel: _activity,
+        goal: _goal,
+      );
+
+      await ref.read(profileProvider.notifier).saveProfile(updated);
+
+      final String today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      await ref.read(logsDaoProvider).logWeight(today, weight);
+
+      ref.invalidate(profileProvider);
+      ref.invalidate(dailyGoalProvider);
+      ref.invalidate(weightLogsProvider);
+
+      if (mounted) Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
+    final TextTheme textTheme = context.text;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.xl)),
+        border: Border.all(color: colors.border.withAlpha(150)),
+      ),
+      padding: EdgeInsets.only(
+        top: Space.md,
+        left: Space.lg,
+        right: Space.lg,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + Space.xl,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: colors.border,
+                  borderRadius: BorderRadius.circular(Radii.pill),
+                ),
+              ),
             ),
-            FilledButton(
-              onPressed: () async {
-                final int? age = int.tryParse(ageCtrl.text.trim());
-                final double? height = double.tryParse(heightCtrl.text.trim());
-                final double? weight = double.tryParse(weightCtrl.text.trim());
-                final double? targetWeight = double.tryParse(targetWeightCtrl.text.trim());
-
-                if (age != null && height != null && weight != null && targetWeight != null) {
-                  final Profile updated = profile.copyWith(
-                    age: age,
-                    sex: selectedSex,
-                    heightCm: height,
-                    weightKg: weight,
-                    targetWeightKg: targetWeight,
-                    activityLevel: selectedActivity,
-                    goal: selectedGoal,
-                  );
-
-                  await ref.read(profileProvider.notifier).saveProfile(updated);
-
-                  // Update weight log for today
-                  final String today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-                  await ref.read(logsDaoProvider).logWeight(today, weight);
-
-                  ref.invalidate(profileProvider);
-                  ref.invalidate(dailyGoalProvider);
-                  ref.invalidate(weightLogsProvider);
-
-                  if (context.mounted) Navigator.pop(context);
-                }
+            const SizedBox(height: Space.md),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Edit Profile & Body Metrics',
+                    style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.md),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: TextField(
+                    controller: _ageCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Age',
+                      suffixText: 'yrs',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: Space.md),
+                Expanded(
+                  child: DropdownButtonFormField<BiologicalSex>(
+                    initialValue: _sex,
+                    decoration: const InputDecoration(labelText: 'Sex'),
+                    items: BiologicalSex.values.map((BiologicalSex s) {
+                      return DropdownMenuItem<BiologicalSex>(
+                        value: s,
+                        child: Text(s.name.toUpperCase()),
+                      );
+                    }).toList(),
+                    onChanged: (BiologicalSex? s) {
+                      if (s != null) setState(() => _sex = s);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.md),
+            TextField(
+              controller: _heightCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Height',
+                suffixText: 'cm',
+              ),
+            ),
+            const SizedBox(height: Space.md),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: TextField(
+                    controller: _weightCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Current Weight',
+                      suffixText: 'kg',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: Space.md),
+                Expanded(
+                  child: TextField(
+                    controller: _targetWeightCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Target Weight',
+                      suffixText: 'kg',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.md),
+            DropdownButtonFormField<WeightGoal>(
+              initialValue: _goal,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Primary Goal'),
+              items: WeightGoal.values.map((WeightGoal g) {
+                return DropdownMenuItem<WeightGoal>(
+                  value: g,
+                  child: Text(g.label, overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+              onChanged: (WeightGoal? g) {
+                if (g != null) setState(() => _goal = g);
               },
-              child: const Text('Save Profile'),
+            ),
+            const SizedBox(height: Space.md),
+            DropdownButtonFormField<ActivityLevel>(
+              initialValue: _activity,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Activity Level'),
+              items: ActivityLevel.values.map((ActivityLevel a) {
+                return DropdownMenuItem<ActivityLevel>(
+                  value: a,
+                  child: Text(a.label, overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+              onChanged: (ActivityLevel? a) {
+                if (a != null) setState(() => _activity = a);
+              },
+            ),
+            const SizedBox(height: Space.xl),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton.icon(
+                onPressed: _save,
+                icon: const Icon(Icons.check_rounded),
+                label: const Text('Save Profile Changes'),
+              ),
             ),
           ],
-        );
-      },
-    ),
-  );
+        ),
+      ),
+    );
+  }
 }
