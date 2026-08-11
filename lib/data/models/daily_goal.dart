@@ -1,10 +1,29 @@
 import 'nutrition.dart';
 
+/// Default daily water target in millilitres, in force until a goal row records
+/// one explicitly.
+///
+/// The canonical definition. The constructor default below, the
+/// [DailyGoal.fromMap] fallback and `kDefaultWaterTargetMl` in providers.dart
+/// all resolve here, so the value that gets *stored* cannot drift away from the
+/// value that gets *displayed* — previously three independent `2500` literals
+/// that agreed only by coincidence.
+const int kDefaultGoalWaterMl = 2500;
+
+/// Bounds on a stored water target.
+///
+/// The lower bound is non-zero because the target is used as a divisor when the
+/// dashboard renders progress; the upper bound is well past any plausible daily
+/// intake and exists to keep a fat-fingered entry from making the progress bar
+/// meaningless.
+const int kMinWaterTargetMl = 250;
+const int kMaxWaterTargetMl = 10000;
+
 class DailyGoal {
   const DailyGoal({
     required this.date,
     required this.target,
-    this.waterMl = 2500,
+    this.waterMl = kDefaultGoalWaterMl,
     this.isCustom = false,
   });
 
@@ -49,7 +68,7 @@ class DailyGoal {
         carbsG: (map['carbsG'] as num).toDouble(),
         fatG: (map['fatG'] as num).toDouble(),
       ),
-      waterMl: map['waterMl'] as int? ?? 2500,
+      waterMl: map['waterMl'] as int? ?? kDefaultGoalWaterMl,
       isCustom: map['isCustom'] == 1,
     );
   }

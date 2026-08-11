@@ -46,8 +46,13 @@ class ProfileNotifier extends StateNotifier<AsyncValue<Profile?>> {
     state = const AsyncValue.loading();
     try {
       final profile = await _dao.getProfile();
+      // The constructor starts this read, so a provider disposed before the
+      // database answers — a fast screen change, or any ref.invalidate — would
+      // otherwise assign state on a dead notifier and throw.
+      if (!mounted) return;
       state = AsyncValue.data(profile);
     } catch (e, st) {
+      if (!mounted) return;
       state = AsyncValue.error(e, st);
     }
   }
@@ -55,8 +60,10 @@ class ProfileNotifier extends StateNotifier<AsyncValue<Profile?>> {
   Future<void> saveProfile(Profile profile) async {
     try {
       await _dao.saveProfile(profile);
+      if (!mounted) return;
       state = AsyncValue.data(profile);
     } catch (e, st) {
+      if (!mounted) return;
       state = AsyncValue.error(e, st);
     }
   }
@@ -186,6 +193,10 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     final bio = await SecureStorageService.getBiometricEnabled();
     final theme = await SecureStorageService.getThemeMode();
 
+    // Nine sequential reads precede this assignment, so the disposal window is
+    // the widest of any loader here.
+    if (!mounted) return;
+
     state = AppSettings(
       apiKeys: keys,
       maskedApiKeys: masked,
@@ -308,8 +319,22 @@ const Nutrition kFallbackTarget = Nutrition(
   fatG: 65,
 );
 
-/// Daily water target in millilitres.
-const int kDefaultWaterTargetMl = 2500;
+/// Daily water target in millilitres, used before a goal row exists.
+///
+/// Aliases the model's canonical default so the displayed target and the stored
+/// one cannot drift. Prefer [waterTargetProvider], which reads the user's real
+/// per-day target from `daily_goal` and only falls back to this.
+const int kDefaultWaterTargetMl = kDefaultGoalWaterMl;
+
+/// Macro targets for [profile], or [kFallbackTarget] before onboarding.
+///
+/// Shared by the read path ([dailyGoalProvider]) and the write path
+/// ([WaterTargetController]) so a row seeded by either carries the same macros.
+/// Two call sites computing goals independently is how a saved row ends up
+/// disagreeing with the one on screen.
+Nutrition targetForProfile(Profile? profile) => profile == null
+    ? kFallbackTarget
+    : TargetCalculator.calculateTargetNutrition(profile);
 
 // Daily Goal Provider (Auto-computed from profile or custom saved)
 final dailyGoalProvider = FutureProvider<DailyGoal>((ref) async {
@@ -322,13 +347,40 @@ final dailyGoalProvider = FutureProvider<DailyGoal>((ref) async {
 
   final profile = profileAsync.asData?.value;
   if (profile == null) {
+    // Not persisted: a row seeded from fallback macros would look like a real
+    // goal and never be recomputed once onboarding supplies the real numbers.
     return DailyGoal(date: date, target: kFallbackTarget);
   }
 
-  final defaultTarget = TargetCalculator.calculateTargetNutrition(profile);
-  final newGoal = DailyGoal(date: date, target: defaultTarget);
+  final defaultTarget = targetForProfile(profile);
+
+  // Carry the previous day's water target forward rather than letting the model
+  // default silently reassert itself. Without this, a goal row is regenerated
+  // each new day with waterMl back at 2500, so a user-set target survived only
+  // until midnight — the column was written correctly and still lost the value.
+  final previous = await goalDao.getMostRecentGoalBefore(date);
+  final newGoal = DailyGoal(
+    date: date,
+    target: defaultTarget,
+    waterMl: previous?.waterMl ?? kDefaultGoalWaterMl,
+  );
   await goalDao.saveGoal(newGoal);
   return newGoal;
+});
+
+/// The water target for the selected date, in millilitres.
+///
+/// Reads `daily_goal.waterMl` — the column that was written, migrated and
+/// exported but never read back into the app, leaving the UI to divide by a
+/// hardcoded constant. Falls back to [kDefaultWaterTargetMl] only while the
+/// goal row is still loading or before onboarding creates one.
+///
+/// Separate from [waterProvider], which holds how much has been *drunk*
+/// (`water_log.amountMl`). Consumed and target change for different reasons and
+/// at different rates; the dashboard needs both, as numerator and denominator.
+final waterTargetProvider = Provider<int>((ref) {
+  final goal = ref.watch(dailyGoalProvider).asData?.value;
+  return goal?.waterMl ?? kDefaultWaterTargetMl;
 });
 
 // Food Entries Notifier for Selected Date
@@ -346,8 +398,10 @@ class DailyEntriesNotifier extends StateNotifier<AsyncValue<List<FoodEntry>>> {
     state = const AsyncValue.loading();
     try {
       final entries = await _entryDao.getEntriesForDate(_date);
+      if (!mounted) return;
       state = AsyncValue.data(entries);
     } catch (e, st) {
+      if (!mounted) return;
       state = AsyncValue.error(e, st);
     }
   }
@@ -473,12 +527,14 @@ class WaterNotifier extends StateNotifier<int> {
 
   Future<void> loadWater() async {
     final amount = await _logsDao.getWaterForDate(_date);
+    if (!mounted) return;
     state = amount;
   }
 
   Future<void> addWater(int deltaMl) async {
     final newAmount = (state + deltaMl).clamp(0, 10000);
     await _logsDao.setWaterForDate(_date, newAmount);
+    if (!mounted) return;
     state = newAmount;
   }
 }
@@ -487,6 +543,51 @@ final waterProvider = StateNotifierProvider<WaterNotifier, int>((ref) {
   final date = ref.watch(selectedDateProvider);
   return WaterNotifier(ref.watch(logsDaoProvider), date);
 });
+
+/// Write path for the daily water target.
+///
+/// Kept off [WaterNotifier], which owns consumed volume: that state is an `int`
+/// of millilitres drunk, and widening it to carry the target too would change
+/// the type every existing `ref.watch(waterProvider)` call site depends on.
+class WaterTargetController {
+  const WaterTargetController(this._ref);
+
+  final Ref _ref;
+
+  /// Persists [amountMl] as the target for the selected date and returns the
+  /// value actually stored, which [DailyGoalDao.setWaterTarget] may have clamped.
+  ///
+  /// Invalidates [dailyGoalProvider] rather than patching state locally, so
+  /// [waterTargetProvider] and every other goal reader recompute from the row
+  /// that was written instead of from an assumption about it.
+  Future<int> setTarget(int amountMl) async {
+    final String date = _ref.read(selectedDateProvider);
+    final DailyGoalDao goalDao = _ref.read(dailyGoalDaoProvider);
+
+    if (!await goalDao.setWaterTarget(date, amountMl)) {
+      // No row for this date yet — the day has not been opened, or onboarding
+      // has not run. Seed one directly rather than awaiting
+      // dailyGoalProvider.future: that future only completes while something is
+      // listening to the provider, so a write path built on it would work from
+      // the dashboard and hang anywhere else.
+      await goalDao.saveGoal(
+        DailyGoal(
+          date: date,
+          target: targetForProfile(_ref.read(profileProvider).asData?.value),
+          waterMl: amountMl.clamp(kMinWaterTargetMl, kMaxWaterTargetMl),
+        ),
+      );
+    }
+
+    _ref.invalidate(dailyGoalProvider);
+    return (await goalDao.getGoalForDate(date))?.waterMl ??
+        amountMl.clamp(kMinWaterTargetMl, kMaxWaterTargetMl);
+  }
+}
+
+final waterTargetControllerProvider = Provider<WaterTargetController>(
+  (ref) => WaterTargetController(ref),
+);
 
 // Scanner Flow State Machine
 sealed class ScanState {

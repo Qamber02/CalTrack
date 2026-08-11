@@ -44,6 +44,26 @@ class DailyGoalDao {
     return DailyGoal.fromMap(maps.first);
   }
 
+  /// The most recent goal row strictly before [date], or null if [date] is the
+  /// first day ever logged.
+  ///
+  /// Lets a newly created day inherit the previous day's water target instead of
+  /// resetting to the model default. `date` is the `TEXT` primary key in
+  /// `YYYY-MM-DD` form, so lexicographic ordering is chronological ordering and
+  /// this is a single-row walk of the primary key index.
+  Future<DailyGoal?> getMostRecentGoalBefore(String date) async {
+    final Database db = await DatabaseHelper.instance;
+    final List<Map<String, dynamic>> maps = await db.query(
+      'daily_goal',
+      where: 'date < ?',
+      whereArgs: [date],
+      orderBy: 'date DESC',
+      limit: 1,
+    );
+    if (maps.isEmpty) return null;
+    return DailyGoal.fromMap(maps.first);
+  }
+
   Future<void> saveGoal(DailyGoal goal) async {
     final Database db = await DatabaseHelper.instance;
     await db.insert(
@@ -51,6 +71,39 @@ class DailyGoalDao {
       goal.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  /// Persists just the water target for [date], leaving that day's calorie and
+  /// macro targets and its `isCustom` flag untouched.
+  ///
+  /// A column-scoped `UPDATE` rather than read-modify-write through [saveGoal],
+  /// which is a whole-row `ConflictAlgorithm.replace`: this structurally cannot
+  /// reset the other columns, and two concurrent callers cannot lose one
+  /// another's write.
+  ///
+  /// `isCustom` is preserved rather than set. It records whether the *macro*
+  /// targets were user-overridden — the flag a future "recompute targets when
+  /// weight changes" pass would key off. Flipping it because someone nudged
+  /// their water goal would make that pass skip the day and silently strand
+  /// stale macro targets.
+  ///
+  /// [amountMl] is clamped here rather than at the call site so that no caller
+  /// can bypass it; the value reaches the dashboard as a divisor.
+  ///
+  /// Returns false when [date] has no goal row yet, which is the pre-onboarding
+  /// case — seeding one needs the profile-based macro calculation owned by
+  /// `dailyGoalProvider`, not by a DAO.
+  Future<bool> setWaterTarget(String date, int amountMl) async {
+    final Database db = await DatabaseHelper.instance;
+    final int rows = await db.update(
+      'daily_goal',
+      <String, Object?>{
+        'waterMl': amountMl.clamp(kMinWaterTargetMl, kMaxWaterTargetMl),
+      },
+      where: 'date = ?',
+      whereArgs: <Object?>[date],
+    );
+    return rows > 0;
   }
 }
 
