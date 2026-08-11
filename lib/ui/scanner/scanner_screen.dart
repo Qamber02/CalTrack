@@ -50,11 +50,13 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       context: context,
       isScrollControlled: true,
       builder: (context) => CaptureSheet(
-        onFileCaptured: (file) {
+        onFileCaptured: (file, isLabelMode) {
           setState(() {
             _activeFile = file;
           });
-          ref.read(scannerNotifierProvider.notifier).processImageFile(file);
+          ref
+              .read(scannerNotifierProvider.notifier)
+              .processImageFile(file, isLabelMode: isLabelMode);
         },
         onManualEntrySelected: () {
           _showManualEntryDialog();

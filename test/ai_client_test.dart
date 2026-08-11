@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:caltracker/ai/ai_client.dart';
 import 'package:caltracker/ai/errors.dart';
 import 'package:caltracker/ai/provider_config.dart';
 import 'package:dio/dio.dart';
@@ -317,6 +318,13 @@ void main() {
         expect(failure.primaryAction, isNotEmpty, reason: '$kind primary');
         expect(failure.secondaryAction, isNotEmpty, reason: '$kind secondary');
       }
+    });
+  });
+
+  group('OCR Label Scan Mode prompts', () {
+    test('kScanLabelSystemPrompt is configured for label reading', () {
+      expect(kScanLabelSystemPrompt, contains('nutrition facts'));
+      expect(kScanLabelSystemPrompt, isNot(equals(kScanSystemPrompt)));
     });
   });
 }

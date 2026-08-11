@@ -27,15 +27,22 @@ abstract final class ImageCaptureHelper {
   }
 }
 
-class CaptureSheet extends StatelessWidget {
+class CaptureSheet extends StatefulWidget {
   const CaptureSheet({
     super.key,
     required this.onFileCaptured,
     required this.onManualEntrySelected,
   });
 
-  final void Function(File file) onFileCaptured;
+  final void Function(File file, bool isLabelMode) onFileCaptured;
   final VoidCallback onManualEntrySelected;
+
+  @override
+  State<CaptureSheet> createState() => _CaptureSheetState();
+}
+
+class _CaptureSheetState extends State<CaptureSheet> {
+  bool _isLabelMode = false;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +66,7 @@ class CaptureSheet extends StatelessWidget {
                     borderRadius: BorderRadius.circular(Radii.md),
                   ),
                   child: Icon(
-                    Icons.center_focus_strong_rounded,
+                    _isLabelMode ? Icons.qr_code_scanner_rounded : Icons.center_focus_strong_rounded,
                     color: colors.accent,
                     size: 24,
                   ),
@@ -69,9 +76,14 @@ class CaptureSheet extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text('Scan a meal', style: textTheme.titleLarge),
                       Text(
-                        'AI estimates food items and portions',
+                        _isLabelMode ? 'Scan Nutrition Label' : 'Scan a meal',
+                        style: textTheme.titleLarge,
+                      ),
+                      Text(
+                        _isLabelMode
+                            ? 'AI reads printed label facts directly'
+                            : 'AI estimates food items and portions',
                         style: textTheme.bodySmall,
                       ),
                     ],
@@ -79,7 +91,28 @@ class CaptureSheet extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: Space.xl),
+            const SizedBox(height: Space.md),
+            SegmentedButton<bool>(
+              segments: const <ButtonSegment<bool>>[
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text('Plate Photo'),
+                  icon: Icon(Icons.restaurant_rounded, size: 18),
+                ),
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text('Nutrition Label'),
+                  icon: Icon(Icons.qr_code_scanner_rounded, size: 18),
+                ),
+              ],
+              selected: <bool>{_isLabelMode},
+              onSelectionChanged: (Set<bool> sel) {
+                setState(() {
+                  _isLabelMode = sel.first;
+                });
+              },
+            ),
+            const SizedBox(height: Space.lg),
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(
@@ -90,7 +123,7 @@ class CaptureSheet extends StatelessWidget {
               onPressed: () async {
                 Navigator.pop(context);
                 final File? file = await ImageCaptureHelper.captureFromCamera();
-                if (file != null) onFileCaptured(file);
+                if (file != null) widget.onFileCaptured(file, _isLabelMode);
               },
               icon: const Icon(Icons.camera_alt_rounded),
               label: const Text('Take photo with Camera'),
@@ -106,7 +139,7 @@ class CaptureSheet extends StatelessWidget {
               onPressed: () async {
                 Navigator.pop(context);
                 final File? file = await ImageCaptureHelper.pickFromGallery();
-                if (file != null) onFileCaptured(file);
+                if (file != null) widget.onFileCaptured(file, _isLabelMode);
               },
               icon: const Icon(Icons.photo_library_rounded),
               label: const Text('Choose from Photo Gallery'),
@@ -115,7 +148,7 @@ class CaptureSheet extends StatelessWidget {
             TextButton.icon(
               onPressed: () {
                 Navigator.pop(context);
-                onManualEntrySelected();
+                widget.onManualEntrySelected();
               },
               icon: const Icon(Icons.edit_note_rounded),
               label: const Text('Add items manually'),

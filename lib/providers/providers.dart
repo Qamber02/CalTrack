@@ -777,7 +777,11 @@ class ScannerNotifier extends StateNotifier<ScanState> {
   ///
   /// [skipCache] forces a real provider call, which is what "scan again" on the
   /// duplicate prompt does.
-  Future<void> processImageFile(File file, {bool skipCache = false}) async {
+  Future<void> processImageFile(
+    File file, {
+    bool skipCache = false,
+    bool isLabelMode = false,
+  }) async {
     final CancelToken token = CancelToken();
     _cancelToken = token;
     state = ScanStateAnalyzing('Compressing image', token);
@@ -808,6 +812,7 @@ class ScannerNotifier extends StateNotifier<ScanState> {
       final result = await router.analyzeFoodImage(
         jpegBytes: processedImage.bytes,
         cancelToken: token,
+        isLabelMode: isLabelMode,
         onProviderChange: (AiProvider provider, bool isFallback) {
           activeProvider = provider;
           usedFallback = usedFallback || isFallback;

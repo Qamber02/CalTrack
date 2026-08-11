@@ -157,11 +157,12 @@ class AiClient {
     return configured;
   }
 
-  /// Analyses a meal photo and returns a validated result.
+  /// Analyses a meal photo or nutrition panel and returns a validated result.
   Future<ScanResult> analyzeFoodImage({
     required List<int> jpegBytes,
     CancelToken? cancelToken,
     void Function(String stage)? onStageChange,
+    bool isLabelMode = false,
   }) async {
     _checkRateGuard();
 
@@ -175,17 +176,22 @@ class AiClient {
 
     onStageChange?.call(kStageEstimating);
 
+    final String systemPrompt =
+        isLabelMode ? kScanLabelSystemPrompt : kScanSystemPrompt;
+    final String userPrompt = isLabelMode
+        ? 'Read this printed nutrition facts label and return exact values in JSON format.'
+        : 'Analyze this meal and return nutrition estimates in JSON format.';
+
     final Map<String, dynamic> requestBody = <String, dynamic>{
       'model': modelId,
       'messages': <Map<String, dynamic>>[
-        <String, dynamic>{'role': 'system', 'content': kScanSystemPrompt},
+        <String, dynamic>{'role': 'system', 'content': systemPrompt},
         <String, dynamic>{
           'role': 'user',
           'content': <Map<String, dynamic>>[
             <String, dynamic>{
               'type': 'text',
-              'text':
-                  'Analyze this meal and return nutrition estimates in JSON format.',
+              'text': userPrompt,
             },
             <String, dynamic>{
               'type': 'image_url',
@@ -194,7 +200,7 @@ class AiClient {
           ],
         },
       ],
-      'temperature': 0.2,
+      'temperature': isLabelMode ? 0.0 : 0.2,
       if (config.supportsJsonResponseFormat)
         'response_format': <String, String>{'type': 'json_object'},
     };
@@ -631,4 +637,35 @@ Rules:
 4. Account for likely invisible ingredients (cooking oil, butter, sugar, dressings) in notes.
 5. If the food or portion is unclear, return status: "unidentifiable" with a "clarifying_question" INSTEAD OF GUESSING.
 6. Never claim medical or scientific precision.
+''';
+
+/// System prompt for reading printed nutrition facts panels (OCR label mode).
+const String kScanLabelSystemPrompt = '''
+You are a precise AI OCR reader for nutrition facts panels.
+Extract printed nutritional values directly from the nutrition facts label in the image.
+
+Output ONLY valid JSON matching this schema:
+{
+  "status": "ok | unidentifiable",
+  "foods": [
+    {
+      "name": "Product Name (or Printed Label Item)",
+      "estimated_grams": 100,
+      "serving": "1 serving / per 100g",
+      "calories": 250,
+      "protein_g": 12,
+      "carbs_g": 30,
+      "fat_g": 8,
+      "fiber_g": 3,
+      "confidence": 0.95
+    }
+  ],
+  "notes": "Extracted directly from printed nutrition panel.",
+  "clarifying_question": "Required ONLY when status is unidentifiable."
+}
+
+Rules:
+1. Return ONLY JSON matching the schema. No extra text.
+2. Read printed figures directly from the panel. If values are per 100g or per serving, state it in "serving" and set "estimated_grams" to 100 (or serving grams).
+3. If no printed nutrition facts panel is visible or legible, return status "unidentifiable" with a clarifying question.
 ''';

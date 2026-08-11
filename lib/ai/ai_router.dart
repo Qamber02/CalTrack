@@ -84,6 +84,7 @@ class AiRouter {
     CancelToken? cancelToken,
     void Function(String stage)? onStageChange,
     void Function(AiProvider provider, bool isFallback)? onProviderChange,
+    bool isLabelMode = false,
   }) async {
     final List<AiProvider> candidates = await configuredChain();
 
@@ -110,6 +111,7 @@ class AiRouter {
           jpegBytes: jpegBytes,
           cancelToken: cancelToken,
           onStageChange: onStageChange,
+          isLabelMode: isLabelMode,
         );
         if (i > 0 && firstFailure != null) {
           final String primaryName = candidates.first.displayName;
