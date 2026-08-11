@@ -1,15 +1,13 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../../ai/ai_router.dart';
 import '../../ai/provider_config.dart';
+import '../../core/services/backup_service.dart';
 import '../../core/services/image_processing_service.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/db/daos.dart';
-import '../../data/db/database_helper.dart';
 import '../../data/models/scan_result.dart';
 import '../../providers/providers.dart';
 import '../widgets/app_widgets.dart';
@@ -98,19 +96,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _exportDataAsJson() async {
     try {
-      final db = await DatabaseHelper.instance;
-      final Map<String, Object?> exportMap = <String, Object?>{
-        'version': 1,
-        'exportedAt': DateTime.now().toIso8601String(),
-        'profile': await db.query('profile'),
-        'meals': await db.query('meal'),
-        'entries': await db.query('food_entry'),
-        'weight': await db.query('weight_log'),
-        'water': await db.query('water_log'),
-      };
-
-      final String jsonStr =
-          const JsonEncoder.withIndent('  ').convert(exportMap);
+      final String jsonStr = await BackupService.exportToJson();
 
       if (!mounted) return;
       await showDialog<void>(
@@ -133,6 +119,60 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (!mounted) return;
       _snack('Export failed: $e', isError: true);
     }
+  }
+
+  Future<void> _importDataFromJson() async {
+    final TextEditingController controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Import JSON Backup'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Paste a valid CalTrack JSON backup string below to restore data.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: Space.sm),
+            TextField(
+              controller: controller,
+              maxLines: 8,
+              decoration: const InputDecoration(
+                hintText: '{\n  "version": 1,\n  "profile": [...]\n}',
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                final NavigatorState nav = Navigator.of(context);
+                final String jsonStr = controller.text.trim();
+                final int count = await BackupService.importFromJson(jsonStr);
+                if (!mounted) return;
+                ref.invalidate(profileProvider);
+                ref.invalidate(dailyEntriesProvider);
+                ref.invalidate(dailyGoalProvider);
+                ref.invalidate(weightLogsProvider);
+                nav.pop();
+                _snack('Successfully imported $count records.');
+              } catch (e) {
+                if (!mounted) return;
+                _snack('Import failed: $e', isError: true);
+              }
+            },
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -196,11 +236,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SectionHeader(label: 'Data'),
             AppCard(
               padding: EdgeInsets.zero,
-              child: ListTile(
-                leading: const Icon(Icons.download_rounded),
-                title: const Text('Export data as JSON'),
-                subtitle: const Text('Local export of diary and profile'),
-                onTap: _exportDataAsJson,
+              child: Column(
+                children: <Widget>[
+                  ListTile(
+                    leading: const Icon(Icons.download_rounded),
+                    title: const Text('Export data as JSON'),
+                    subtitle: const Text('Local export of diary and profile'),
+                    onTap: _exportDataAsJson,
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.upload_rounded),
+                    title: const Text('Import data from JSON'),
+                    subtitle: const Text('Restore diary and profile from backup'),
+                    onTap: _importDataFromJson,
+                  ),
+                ],
               ),
             ),
           ],
