@@ -25,3 +25,4 @@ pubspec.lock
 # Local database snapshots pulled off a device for debugging
 *.sqlite
 *.db
+.flutter-plugins-dependencies

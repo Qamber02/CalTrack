@@ -17,7 +17,7 @@ class DatabaseHelper {
 
   /// Schema version the code expects. Bump by exactly one per schema change and
   /// register the matching step in [_migrations] — see that field's doc.
-  static const int latestVersion = 3;
+  static const int latestVersion = 4;
 
   static Future<Database>? _open;
   static String? _overridePath;
@@ -225,6 +225,14 @@ class DatabaseHelper {
       await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_ai_scan_result_scan '
         'ON ai_scan_result(scanId)',
+      );
+    },
+
+    // Fast meal slot lookups. Index on meal(date, slot) optimizes getOrCreateMeal
+    // and dailyEntriesBySlotProvider queries.
+    4: (Database db) async {
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_meal_date_slot ON meal(date, slot)',
       );
     },
   };

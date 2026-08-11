@@ -238,30 +238,30 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     // key is invisible under the new per-provider slots.
     await SecureStorageService.migrateLegacyKeys();
 
-    final keys = await SecureStorageService.getAllApiKeys();
-    final masked = await SecureStorageService.getAllMaskedApiKeys();
-    final vision = await SecureStorageService.getAllVisionModels();
-    final chat = await SecureStorageService.getAllChatModels();
-    final preferred = await SecureStorageService.getPreferredProvider();
-    final chain = await SecureStorageService.getProviderChain();
-    final retain = await SecureStorageService.getRetainImage();
-    final bio = await SecureStorageService.getBiometricEnabled();
-    final theme = await SecureStorageService.getThemeMode();
+    final results = await Future.wait<dynamic>(<Future<dynamic>>[
+      SecureStorageService.getAllApiKeys(),
+      SecureStorageService.getAllMaskedApiKeys(),
+      SecureStorageService.getAllVisionModels(),
+      SecureStorageService.getAllChatModels(),
+      SecureStorageService.getPreferredProvider(),
+      SecureStorageService.getProviderChain(),
+      SecureStorageService.getRetainImage(),
+      SecureStorageService.getBiometricEnabled(),
+      SecureStorageService.getThemeMode(),
+    ]);
 
-    // Nine sequential reads precede this assignment, so the disposal window is
-    // the widest of any loader here.
     if (!mounted) return;
 
     state = AppSettings(
-      apiKeys: keys,
-      maskedApiKeys: masked,
-      visionModels: vision,
-      chatModels: chat,
-      preferredProvider: preferred,
-      providerChain: chain,
-      retainImage: retain,
-      biometricEnabled: bio,
-      themeMode: theme,
+      apiKeys: results[0] as Map<AiProvider, String?>,
+      maskedApiKeys: results[1] as Map<AiProvider, String?>,
+      visionModels: results[2] as Map<AiProvider, String>,
+      chatModels: results[3] as Map<AiProvider, String>,
+      preferredProvider: results[4] as AiProvider,
+      providerChain: results[5] as List<AiProvider>,
+      retainImage: results[6] as bool,
+      biometricEnabled: results[7] as bool,
+      themeMode: results[8] as String,
       isLoaded: true,
     );
   }

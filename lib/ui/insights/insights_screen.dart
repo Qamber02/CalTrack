@@ -8,6 +8,7 @@ import '../../data/models/log_entries.dart';
 import '../../data/models/nutrition.dart';
 import '../../providers/providers.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/skeleton_loader.dart';
 
 class InsightsScreen extends ConsumerWidget {
   const InsightsScreen({super.key});
@@ -240,7 +241,13 @@ class _WeeklyTrendCard extends StatelessWidget {
       child: trendAsync.when(
         loading: () => const SizedBox(
           height: 200,
-          child: Center(child: CircularProgressIndicator()),
+          child: Padding(
+            padding: EdgeInsets.all(Space.md),
+            child: SkeletonBox(
+              width: double.infinity,
+              height: double.infinity,
+            ),
+          ),
         ),
         error: (Object e, StackTrace s) => const EmptyState(
           icon: Icons.error_outline_rounded,

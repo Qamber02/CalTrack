@@ -8,6 +8,7 @@ import '../../providers/providers.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/calorie_ring_painter.dart';
 import '../widgets/macro_bar.dart';
+import '../widgets/skeleton_loader.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({
@@ -60,9 +61,11 @@ class DashboardScreen extends ConsumerWidget {
         SliverPageSection(
           children: <Widget>[
             Center(
-              child: HeroCalorieRing(
-                consumed: consumed.calories,
-                target: goal.calories,
+              child: RepaintBoundary(
+                child: HeroCalorieRing(
+                  consumed: consumed.calories,
+                  target: goal.calories,
+                ),
               ),
             ),
             AppCard(
@@ -112,13 +115,16 @@ class _MealSlotList extends StatelessWidget {
     final AppColors colors = context.colors;
 
     return bySlotAsync.when(
-      loading: () => const AppCard(
-        child: Center(
-          child: Padding(
-            padding: EdgeInsets.all(Space.lg),
-            child: CircularProgressIndicator(),
-          ),
-        ),
+      loading: () => const Column(
+        children: <Widget>[
+          SkeletonCard(),
+          SizedBox(height: Space.sm),
+          SkeletonCard(),
+          SizedBox(height: Space.sm),
+          SkeletonCard(),
+          SizedBox(height: Space.sm),
+          SkeletonCard(),
+        ],
       ),
       error: (Object error, StackTrace stack) => const AppCard(
         child: EmptyState(

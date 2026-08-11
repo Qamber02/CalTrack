@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -20,8 +20,14 @@ class ProcessedImage {
 abstract final class ImageProcessingService {
   /// Downscales image to max ~1280px on longest edge and strips EXIF/GPS metadata.
   static Future<ProcessedImage> compressAndStripExif(File imageFile) async {
-    final Uint8List rawBytes = await imageFile.readAsBytes();
-    final String hash = sha256.convert(rawBytes).toString();
+    final (Uint8List rawBytes, String hash) = await compute(
+      (String path) async {
+        final Uint8List bytes = await File(path).readAsBytes();
+        final String sha = sha256.convert(bytes).toString();
+        return (bytes, sha);
+      },
+      imageFile.path,
+    );
 
     final Uint8List compressed = await FlutterImageCompress.compressWithList(
       rawBytes,

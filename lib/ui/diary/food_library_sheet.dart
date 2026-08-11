@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +7,7 @@ import '../../data/models/log_entries.dart';
 import '../../data/models/nutrition.dart';
 import '../../providers/providers.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/skeleton_loader.dart';
 
 /// Modal sheet for searching and adding foods from the Food Library.
 class FoodLibrarySheet extends ConsumerStatefulWidget {
@@ -28,11 +30,22 @@ class FoodLibrarySheet extends ConsumerStatefulWidget {
 
 class _FoodLibrarySheetState extends ConsumerState<FoodLibrarySheet> {
   final TextEditingController _searchController = TextEditingController();
+  Timer? _debounceTimer;
 
   @override
   void dispose() {
+    _debounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String query) {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) {
+        ref.read(foodLibraryProvider.notifier).search(query);
+      }
+    });
   }
 
   void _showAddCustomItemDialog() {
@@ -251,15 +264,24 @@ class _FoodLibrarySheetState extends ConsumerState<FoodLibrarySheet> {
                 prefixIcon: Icon(Icons.search_rounded),
                 contentPadding: EdgeInsets.symmetric(vertical: Space.xs),
               ),
-              onChanged: (String q) {
-                ref.read(foodLibraryProvider.notifier).search(q);
-              },
+              onChanged: _onSearchChanged,
             ),
           ),
           const SizedBox(height: Space.md),
           Expanded(
             child: libraryAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const Padding(
+                padding: EdgeInsets.symmetric(horizontal: Space.lg),
+                child: Column(
+                  children: <Widget>[
+                    SkeletonCard(height: 48),
+                    SizedBox(height: Space.xs),
+                    SkeletonCard(height: 48),
+                    SizedBox(height: Space.xs),
+                    SkeletonCard(height: 48),
+                  ],
+                ),
+              ),
               error: (Object e, StackTrace s) => const EmptyState(
                 icon: Icons.error_outline_rounded,
                 message: 'Failed to load food items.',

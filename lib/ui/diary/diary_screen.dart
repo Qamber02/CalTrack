@@ -7,6 +7,7 @@ import '../../data/models/food_entry.dart';
 import '../../data/models/nutrition.dart';
 import '../../providers/providers.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/skeleton_loader.dart';
 import 'food_library_sheet.dart';
 
 class DiaryScreen extends ConsumerWidget {
@@ -80,14 +81,13 @@ class DiaryScreen extends ConsumerWidget {
             _DayTotalCard(consumed: consumed, goal: goal),
             ...bySlotAsync.when(
               loading: () => <Widget>[
-                const AppCard(
-                  child: Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(Space.lg),
-                      child: CircularProgressIndicator(),
-                    ),
-                  ),
-                ),
+                const SkeletonCard(),
+                const SizedBox(height: Space.sm),
+                const SkeletonCard(),
+                const SizedBox(height: Space.sm),
+                const SkeletonCard(),
+                const SizedBox(height: Space.sm),
+                const SkeletonCard(),
               ],
               error: (Object e, StackTrace s) => <Widget>[
                 const AppCard(
