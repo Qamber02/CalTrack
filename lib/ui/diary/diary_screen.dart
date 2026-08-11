@@ -7,6 +7,7 @@ import '../../data/models/food_entry.dart';
 import '../../data/models/nutrition.dart';
 import '../../providers/providers.dart';
 import '../widgets/app_widgets.dart';
+import 'food_library_sheet.dart';
 
 class DiaryScreen extends ConsumerWidget {
   const DiaryScreen({super.key});
@@ -200,7 +201,6 @@ class _MacroChip extends StatelessWidget {
     );
   }
 }
-
 class _MealSection extends ConsumerWidget {
   const _MealSection({required this.slot, required this.entries});
 
@@ -222,9 +222,20 @@ class _MealSection extends ConsumerWidget {
       children: <Widget>[
         SectionHeader(
           label: slot.label,
-          trailing: Text(
-            '${slotKcal.round()} kcal',
-            style: textTheme.labelMedium?.copyWith(color: colors.textSecondary),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                '${slotKcal.round()} kcal',
+                style: textTheme.labelMedium?.copyWith(color: colors.textSecondary),
+              ),
+              const SizedBox(width: Space.xs),
+              IconButton(
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                tooltip: 'Add food to ${slot.label}',
+                onPressed: () => FoodLibrarySheet.show(context, slot),
+              ),
+            ],
           ),
         ),
         AppCard(

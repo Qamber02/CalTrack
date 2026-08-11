@@ -30,6 +30,59 @@ final foodEntryDaoProvider = Provider<FoodEntryDao>((ref) => FoodEntryDao());
 final logsDaoProvider = Provider<LogsDao>((ref) => LogsDao());
 final aiScanDaoProvider = Provider<AiScanDao>((ref) => AiScanDao());
 final chatDaoProvider = Provider<ChatDao>((ref) => ChatDao());
+final foodDaoProvider = Provider<FoodDao>((ref) => FoodDao());
+
+// Food Library Notifier
+class FoodLibraryNotifier extends StateNotifier<AsyncValue<List<FoodItem>>> {
+  FoodLibraryNotifier(this._foodDao) : super(const AsyncValue.loading()) {
+    loadRecent();
+  }
+
+  final FoodDao _foodDao;
+
+  Future<void> loadRecent() async {
+    state = const AsyncValue.loading();
+    try {
+      final foods = await _foodDao.getRecentFoods();
+      if (!mounted) return;
+      state = AsyncValue.data(foods);
+    } catch (e, st) {
+      if (!mounted) return;
+      state = AsyncValue.error(e, st);
+    }
+  }
+
+  Future<void> search(String query) async {
+    if (query.trim().isEmpty) {
+      await loadRecent();
+      return;
+    }
+    state = const AsyncValue.loading();
+    try {
+      final foods = await _foodDao.searchFoodItems(query.trim());
+      if (!mounted) return;
+      state = AsyncValue.data(foods);
+    } catch (e, st) {
+      if (!mounted) return;
+      state = AsyncValue.error(e, st);
+    }
+  }
+
+  Future<void> addFoodItem(FoodItem item) async {
+    await _foodDao.insertFoodItem(item);
+    await loadRecent();
+  }
+
+  Future<void> deleteFoodItem(int id) async {
+    await _foodDao.deleteFoodItem(id);
+    await loadRecent();
+  }
+}
+
+final foodLibraryProvider =
+    StateNotifierProvider<FoodLibraryNotifier, AsyncValue<List<FoodItem>>>((ref) {
+  return FoodLibraryNotifier(ref.watch(foodDaoProvider));
+});
 
 // Selected Date (YYYY-MM-DD)
 final selectedDateProvider = StateProvider<String>((ref) {

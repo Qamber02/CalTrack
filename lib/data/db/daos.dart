@@ -489,3 +489,37 @@ class ChatDao {
     await db.delete('ai_chat_message');
   }
 }
+
+class FoodDao {
+  Future<int> insertFoodItem(FoodItem item) async {
+    final Database db = await DatabaseHelper.instance;
+    return db.insert('food', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<List<FoodItem>> searchFoodItems(String query, {int limit = 20}) async {
+    final Database db = await DatabaseHelper.instance;
+    final List<Map<String, dynamic>> maps = await db.query(
+      'food',
+      where: 'name LIKE ?',
+      whereArgs: <Object>['%$query%'],
+      orderBy: 'lastUsedAt DESC',
+      limit: limit,
+    );
+    return maps.map(FoodItem.fromMap).toList();
+  }
+
+  Future<List<FoodItem>> getRecentFoods({int limit = 20}) async {
+    final Database db = await DatabaseHelper.instance;
+    final List<Map<String, dynamic>> maps = await db.query(
+      'food',
+      orderBy: 'lastUsedAt DESC',
+      limit: limit,
+    );
+    return maps.map(FoodItem.fromMap).toList();
+  }
+
+  Future<void> deleteFoodItem(int id) async {
+    final Database db = await DatabaseHelper.instance;
+    await db.delete('food', where: 'id = ?', whereArgs: <Object>[id]);
+  }
+}
