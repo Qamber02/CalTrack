@@ -106,11 +106,20 @@ class AiRouter {
       onProviderChange?.call(provider, i > 0);
 
       try {
-        return await client.analyzeFoodImage(
+        final ScanResult result = await client.analyzeFoodImage(
           jpegBytes: jpegBytes,
           cancelToken: cancelToken,
           onStageChange: onStageChange,
         );
+        if (i > 0 && firstFailure != null) {
+          final String primaryName = candidates.first.displayName;
+          return result.copyWith(
+            isFallback: true,
+            fallbackReason:
+                'Fell back from $primaryName (${firstFailure.title.toLowerCase()}) to ${provider.displayName}',
+          );
+        }
+        return result;
       } on AiFailure catch (failure) {
         firstFailure ??= failure;
 
@@ -135,6 +144,7 @@ class AiRouter {
     required List<Map<String, String>> conversationHistory,
     required String contextBlock,
     CancelToken? cancelToken,
+    void Function(AiProvider provider, bool isFallback)? onProviderChange,
   }) async* {
     final List<AiProvider> candidates = await configuredChain();
 
@@ -145,9 +155,12 @@ class AiRouter {
     AiFailure? firstFailure;
 
     for (int i = 0; i < candidates.length; i++) {
-      final AiClient client = clients[candidates[i]]!;
+      final AiProvider provider = candidates[i];
+      final AiClient client = clients[provider]!;
       final bool isLast = i == candidates.length - 1;
       bool emitted = false;
+
+      onProviderChange?.call(provider, i > 0);
 
       try {
         final Stream<String> stream = client.streamChatResponse(

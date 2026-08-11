@@ -947,14 +947,32 @@ class AssistantNotifier extends StateNotifier<List<ChatMessage>> {
             '(${e.grams.round()}g)',)
         .join('\n');
 
+    final DateTime endDate = DateTime.tryParse(date) ?? DateTime.now();
+    final DateTime startDate = endDate.subtract(const Duration(days: 6));
+    final DateFormat fmt = DateFormat('yyyy-MM-dd');
+    final Map<String, double> weeklyCalorieTotals = await _ref
+        .read(foodEntryDaoProvider)
+        .getDailyCalorieTotals(fmt.format(startDate), fmt.format(endDate));
+
+    final List<double> values = weeklyCalorieTotals.values.toList();
+    final double weeklyAvgKcal = values.isEmpty
+        ? consumed.calories
+        : values.reduce((double a, double b) => a + b) / 7.0;
+    final double targetKcal = goal?.target.calories ?? kFallbackTarget.calories;
+    final double weeklyDelta = weeklyAvgKcal - targetKcal;
+    final String deltaStr = weeklyDelta >= 0
+        ? '+${weeklyDelta.round()} kcal'
+        : '${weeklyDelta.round()} kcal';
+
     final contextBlock = '''
 Date: $date
-Target Calories: ${(goal?.target.calories ?? kFallbackTarget.calories).round()} kcal
+Target Calories: ${targetKcal.round()} kcal
 Consumed Calories: ${consumed.calories.round()} kcal
 Remaining Calories: ${remainingKcal.round()} kcal
 Consumed Macros: P ${consumed.proteinG.round()}g / C ${consumed.carbsG.round()}g / F ${consumed.fatG.round()}g
 Target Macros: P ${(goal?.target.proteinG ?? kFallbackTarget.proteinG).round()}g / C ${(goal?.target.carbsG ?? kFallbackTarget.carbsG).round()}g / F ${(goal?.target.fatG ?? kFallbackTarget.fatG).round()}g
 Water Intake: $water ml
+Past 7-Day Average Calories: ${weeklyAvgKcal.round()} kcal/day (Target: ${targetKcal.round()} kcal/day, Delta vs Target: $deltaStr)
 Logged Meals:
 ${foodListStr.isEmpty ? 'No meals logged yet today.' : foodListStr}
 ''';
@@ -972,6 +990,9 @@ ${foodListStr.isEmpty ? 'No meals logged yet today.' : foodListStr}
         conversationHistory: history,
         contextBlock: contextBlock,
         cancelToken: _cancelToken,
+        onProviderChange: (AiProvider provider, bool isFallback) {
+          // If fallback occurs, the stream will connect to secondary provider transparently.
+        },
       );
 
       final StringBuffer fullReply = StringBuffer();

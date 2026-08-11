@@ -241,6 +241,8 @@ class ScanResult {
     this.providerId,
     this.providerName,
     this.usage = TokenUsage.unknown,
+    this.isFallback = false,
+    this.fallbackReason,
   });
 
   final ScanStatus status;
@@ -274,6 +276,12 @@ class ScanResult {
   /// Tokens this scan consumed, summed across the initial request and any JSON
   /// repair retry. [TokenUsage.unknown] when the provider reported nothing.
   final TokenUsage usage;
+
+  /// True when the preferred provider failed and a secondary provider answered.
+  final bool isFallback;
+
+  /// Human-readable explanation of why a fallback occurred.
+  final String? fallbackReason;
 
   /// Below this, portion estimates are not trustworthy enough to auto-accept.
   static const double kLowConfidenceThreshold = 0.45;
@@ -311,6 +319,8 @@ class ScanResult {
     String? providerId,
     String? providerName,
     TokenUsage? usage,
+    bool? isFallback,
+    String? fallbackReason,
   }) =>
       ScanResult(
         status: status ?? this.status,
@@ -324,6 +334,8 @@ class ScanResult {
         providerId: providerId ?? this.providerId,
         providerName: providerName ?? this.providerName,
         usage: usage ?? this.usage,
+        isFallback: isFallback ?? this.isFallback,
+        fallbackReason: fallbackReason ?? this.fallbackReason,
       );
 
   /// Recompute the total from the current food list. Called after every edit.
@@ -349,6 +361,8 @@ class ScanResult {
         if (usage.promptTokens != null) 'prompt_tokens': usage.promptTokens,
         if (usage.completionTokens != null)
           'completion_tokens': usage.completionTokens,
+        'is_fallback': isFallback,
+        if (fallbackReason != null) 'fallback_reason': fallbackReason,
       };
 
   String encode() => jsonEncode(toJson());

@@ -424,5 +424,46 @@ void main() {
 
       expect(stages, containsAllInOrder(kScanStages));
     });
+
+    test('fallback sets isFallback=true and records fallbackReason on ScanResult', () async {
+      final _ScriptedAdapter adapter = _ScriptedAdapter(<String, List<Object>>{
+        'groq': <Object>[429],
+        'gemini': <Object>[_okScan()],
+      });
+
+      final ScanResult result =
+          await _router(adapter).analyzeFoodImage(jpegBytes: bytes);
+
+      expect(result.isFallback, isTrue);
+      expect(result.fallbackReason, contains('Fell back from Groq'));
+      expect(result.fallbackReason, contains('Gemini'));
+    });
+  });
+
+  group('AiRouter.streamChatResponse', () {
+    test('reports provider changes and handles chat fallback across providers', () async {
+      const String sseChunk = 'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n';
+
+      final _ScriptedAdapter adapter = _ScriptedAdapter(<String, List<Object>>{
+        'groq': <Object>[429],
+        'gemini': <Object>[sseChunk],
+      });
+
+      final List<(String, bool)> providerCalls = <(String, bool)>[];
+      final Stream<String> stream = _router(adapter).streamChatResponse(
+        conversationHistory: <Map<String, String>>[
+          <String, String>{'role': 'user', 'content': 'Hi'},
+        ],
+        contextBlock: 'Context',
+        onProviderChange: (AiProvider p, bool isFallback) {
+          providerCalls.add((p.id, isFallback));
+        },
+      );
+
+      final List<String> chunks = await stream.toList();
+
+      expect(chunks, isNotEmpty);
+      expect(providerCalls, <(String, bool)>[('groq', false), ('gemini', true)]);
+    });
   });
 }

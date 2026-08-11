@@ -262,6 +262,24 @@ class _HeaderCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ],
+          if (result.isFallback) ...<Widget>[
+            const SizedBox(height: Space.xs),
+            Row(
+              children: <Widget>[
+                Icon(Icons.alt_route_rounded, size: 14, color: colors.warning),
+                const SizedBox(width: Space.xs),
+                Expanded(
+                  child: Text(
+                    result.fallbackReason ??
+                        'Fell back to ${result.providerName ?? "secondary provider"}',
+                    style: textTheme.bodySmall?.copyWith(color: colors.warning),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (result.notes.isNotEmpty) ...<Widget>[
             const SizedBox(height: Space.sm),
             Text(
