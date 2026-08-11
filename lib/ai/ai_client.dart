@@ -203,6 +203,7 @@ class AiClient {
     final Stopwatch stopwatch = Stopwatch()..start();
 
     String rawResponse;
+    TokenUsage usage;
     try {
       final Response<dynamic> response = await _dio.post<dynamic>(
         '/chat/completions',
@@ -211,6 +212,9 @@ class AiClient {
         cancelToken: cancelToken,
       );
       rawResponse = _extractMessageContent(response.data);
+      // Read before anything can throw: the request was billed whether or not
+      // its body turns out to be parseable.
+      usage = TokenUsage.fromResponseBody(response.data);
     } on DioException catch (e) {
       throw _tag(AiFailure.fromDioException(e));
     } on AiFailure {
@@ -228,6 +232,7 @@ class AiClient {
         rawResponse,
         modelId: modelId,
         latencyMs: stopwatch.elapsedMilliseconds,
+        usage: usage,
       );
     } catch (parseErr) {
       // Exactly one repair retry. A second failure means the model is not
@@ -239,6 +244,9 @@ class AiClient {
         options: options,
         cancelToken: cancelToken,
         latencyMs: stopwatch.elapsedMilliseconds,
+        // The failed first request still cost tokens, and its image upload is
+        // the expensive half. Carried in so the retry adds to it.
+        priorUsage: usage,
       );
     }
 
@@ -424,6 +432,7 @@ Guidelines:
     String rawText, {
     String? modelId,
     int? latencyMs,
+    TokenUsage usage = TokenUsage.unknown,
   }) {
     final String jsonStr = _extractFirstJsonBlock(rawText);
     try {
@@ -457,6 +466,7 @@ Guidelines:
         latencyMs: latencyMs,
         providerId: config.id,
         providerName: config.displayName,
+        usage: usage,
       );
     } catch (e) {
       throw FormatException('Failed to parse ${config.displayName} response: $e');
@@ -469,6 +479,7 @@ Guidelines:
     required String parseError,
     required Options options,
     required int latencyMs,
+    TokenUsage priorUsage = TokenUsage.unknown,
     CancelToken? cancelToken,
   }) async {
     final List<Map<String, dynamic>> repairMessages = <Map<String, dynamic>>[
@@ -503,6 +514,7 @@ Guidelines:
         repairedRaw,
         modelId: modelId,
         latencyMs: latencyMs,
+        usage: priorUsage + TokenUsage.fromResponseBody(response.data),
       );
     } on DioException catch (e) {
       // A network drop mid-repair is a transport failure, not a malformed

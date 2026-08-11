@@ -8,7 +8,9 @@ import '../../ai/ai_router.dart';
 import '../../ai/provider_config.dart';
 import '../../core/services/image_processing_service.dart';
 import '../../core/theme/tokens.dart';
+import '../../data/db/daos.dart';
 import '../../data/db/database_helper.dart';
+import '../../data/models/scan_result.dart';
 import '../../providers/providers.dart';
 import '../widgets/app_widgets.dart';
 
@@ -183,6 +185,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 onClear: () => _clearApiKey(provider),
                 onTest: () => _testConnection(provider),
               ),
+            const SectionHeader(label: 'AI usage'),
+            const _UsageCard(),
             const SectionHeader(label: 'Preferences'),
             _PreferencesCard(
               settings: settings,
@@ -203,6 +207,107 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ],
     );
+  }
+}
+
+/// Scans and tokens spent this calendar month, per provider.
+///
+/// Reports tokens rather than a currency figure. Per-token prices differ by
+/// model, change without notice, and are not available to the app — a hardcoded
+/// rate table would print a confidently wrong number next to the user's health
+/// data. Tokens are what we actually observed, so tokens are what this shows.
+class _UsageCard extends ConsumerWidget {
+  const _UsageCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<AiUsageSummary> async = ref.watch(aiUsageSummaryProvider);
+
+    return AppCard(
+      child: switch (async) {
+        AsyncData<AiUsageSummary>(:final AiUsageSummary value) =>
+          _body(context, value),
+        AsyncError<AiUsageSummary>() => Text(
+            'Usage could not be read.',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        _ => const Padding(
+            padding: EdgeInsets.symmetric(vertical: Space.md),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+      },
+    );
+  }
+
+  Widget _body(BuildContext context, AiUsageSummary summary) {
+    if (summary.scanCount == 0) {
+      return Text(
+        'No scans this month.',
+        style: Theme.of(context).textTheme.bodyMedium,
+      );
+    }
+
+    final TokenUsage usage = summary.usage;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        StatRow(
+          label: 'Scans this month',
+          value: '${summary.scanCount}',
+        ),
+        StatRow(
+          label: 'Input tokens',
+          value: _tokens(usage.promptTokens),
+        ),
+        StatRow(
+          label: 'Output tokens',
+          value: _tokens(usage.completionTokens),
+        ),
+        for (final AiProviderUsage p in summary.byProvider)
+          StatRow(
+            label: _providerLabel(p.providerId),
+            value: '${p.scanCount} '
+                '${p.scanCount == 1 ? 'scan' : 'scans'}',
+            caption: _tokenCaption(p.usage),
+          ),
+        if (summary.isPartial) ...<Widget>[
+          const SizedBox(height: Space.sm),
+          Text(
+            '${summary.scanCount - summary.scansWithUsage} of '
+            '${summary.scanCount} scans reported no token counts, so these '
+            'totals are a minimum.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: context.colors.textSecondary,
+                ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Thousands-separated, or an explicit gap marker. Never "0" for an
+  /// unreported figure — that would read as a measured zero.
+  static String _tokens(int? count) {
+    if (count == null) return 'Not reported';
+    final String digits = count.toString();
+    final StringBuffer out = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+      out.write(digits[i]);
+    }
+    return out.toString();
+  }
+
+  static String? _tokenCaption(TokenUsage usage) {
+    final int? total = usage.totalTokens;
+    return total == null ? null : '${_tokens(total)} tokens';
+  }
+
+  /// Rows predating the `providerId` column group under a null key.
+  static String _providerLabel(String? providerId) {
+    if (providerId == null) return 'Earlier scans';
+    return AiProviderX.fromId(providerId)?.displayName ?? providerId;
   }
 }
 

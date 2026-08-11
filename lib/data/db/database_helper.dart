@@ -17,7 +17,7 @@ class DatabaseHelper {
 
   /// Schema version the code expects. Bump by exactly one per schema change and
   /// register the matching step in [_migrations] — see that field's doc.
-  static const int latestVersion = 1;
+  static const int latestVersion = 2;
 
   static Future<Database>? _open;
   static String? _overridePath;
@@ -184,7 +184,22 @@ class DatabaseHelper {
   ///   );
   /// },
   /// ```
-  static final Map<int, _MigrationStep> _migrations = <int, _MigrationStep>{};
+  static final Map<int, _MigrationStep> _migrations = <int, _MigrationStep>{
+    // Makes AI usage measurable. `promptTokens` shipped in v1 and was never
+    // populated, but counting input tokens alone cannot describe a scan's cost:
+    // output tokens bill at a different rate. `providerId` was live-only too —
+    // ScanResult carried it to the UI while the row recorded just the model, so
+    // no historical scan could be attributed to the provider whose quota it
+    // spent. That is the question BYO keys actually raise.
+    //
+    // Both are nullable with no default: rows written before this step have no
+    // usage figures, and a zero would understate real totals rather than admit
+    // the gap.
+    2: (Database db) async {
+      await addColumnIfMissing(db, 'ai_scan', 'completionTokens', 'INTEGER');
+      await addColumnIfMissing(db, 'ai_scan', 'providerId', 'TEXT');
+    },
+  };
 
   /// Adds a column only if it is absent, for use by steps in [_migrations].
   ///

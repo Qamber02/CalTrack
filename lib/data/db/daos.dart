@@ -300,6 +300,111 @@ class AiScanDao {
       whereArgs: [scanId],
     );
   }
+
+  /// Scan counts and token totals per provider, for scans at or after [since].
+  ///
+  /// Aggregated in SQL rather than by loading every scan row: this backs a
+  /// Settings card that reads on every open, and the table grows without bound.
+  ///
+  /// [since] is compared as an ISO-8601 string against the `createdAt` column,
+  /// which [AiScanEntry.toMap] writes with `toIso8601String()`. Both sides are
+  /// local-time strings in the same format, so lexicographic ordering is
+  /// chronological. Passing null counts every scan ever recorded.
+  Future<AiUsageSummary> getUsageSummary({DateTime? since}) async {
+    final Database db = await DatabaseHelper.instance;
+
+    // The empty string sorts below every ISO timestamp, so one bound expression
+    // serves both cases and the query stays free of conditional SQL.
+    final String lowerBound = since?.toIso8601String() ?? '';
+
+    final List<Map<String, Object?>> rows = await db.rawQuery(
+      '''
+      SELECT providerId,
+             COUNT(*) AS scans,
+             SUM(promptTokens) AS promptTokens,
+             SUM(completionTokens) AS completionTokens,
+             SUM(
+               CASE WHEN promptTokens IS NULL AND completionTokens IS NULL
+                    THEN 0 ELSE 1 END
+             ) AS scansWithUsage
+      FROM ai_scan
+      WHERE createdAt >= ?
+      GROUP BY providerId
+      ORDER BY scans DESC
+      ''',
+      <Object?>[lowerBound],
+    );
+
+    final List<AiProviderUsage> byProvider = rows
+        .map(
+          (Map<String, Object?> row) => AiProviderUsage(
+            providerId: row['providerId'] as String?,
+            scanCount: (row['scans'] as num? ?? 0).toInt(),
+            scansWithUsage: (row['scansWithUsage'] as num? ?? 0).toInt(),
+            usage: TokenUsage(
+              // SUM over an all-NULL group is NULL, which is the honest answer:
+              // those scans predate token recording rather than costing nothing.
+              promptTokens: (row['promptTokens'] as num?)?.toInt(),
+              completionTokens: (row['completionTokens'] as num?)?.toInt(),
+            ),
+          ),
+        )
+        .toList(growable: false);
+
+    return AiUsageSummary(byProvider: byProvider, since: since);
+  }
+}
+
+/// One provider's slice of [AiUsageSummary].
+class AiProviderUsage {
+  const AiProviderUsage({
+    required this.providerId,
+    required this.scanCount,
+    required this.scansWithUsage,
+    required this.usage,
+  });
+
+  /// Null for scans recorded before the provider column existed.
+  final String? providerId;
+
+  final int scanCount;
+
+  /// How many of [scanCount] carry token figures. Below [scanCount] means the
+  /// totals are a floor, not a complete count.
+  final int scansWithUsage;
+
+  final TokenUsage usage;
+}
+
+/// Aggregate AI usage over a window, broken down by provider.
+class AiUsageSummary {
+  const AiUsageSummary({required this.byProvider, this.since});
+
+  final List<AiProviderUsage> byProvider;
+
+  /// Start of the counted window; null means all time.
+  final DateTime? since;
+
+  static const AiUsageSummary empty =
+      AiUsageSummary(byProvider: <AiProviderUsage>[]);
+
+  int get scanCount =>
+      byProvider.fold<int>(0, (int acc, AiProviderUsage p) => acc + p.scanCount);
+
+  int get scansWithUsage => byProvider.fold<int>(
+        0,
+        (int acc, AiProviderUsage p) => acc + p.scansWithUsage,
+      );
+
+  /// Summed across providers, treating an unreported figure as absent.
+  TokenUsage get usage => byProvider.fold<TokenUsage>(
+        TokenUsage.unknown,
+        (TokenUsage acc, AiProviderUsage p) => acc + p.usage,
+      );
+
+  /// True when at least one counted scan reported no tokens, so the totals
+  /// understate real spend and the UI must say so rather than imply precision.
+  bool get isPartial => scansWithUsage < scanCount;
 }
 
 class ChatDao {

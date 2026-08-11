@@ -707,11 +707,19 @@ class ScannerNotifier extends StateNotifier<ScanState> {
         status: result.status,
         modelId: result.modelId,
         latencyMs: result.latencyMs,
+        promptTokens: result.usage.promptTokens,
+        completionTokens: result.usage.completionTokens,
+        // The provider that actually answered, which under a fallback is not
+        // the preferred one.
+        providerId: result.providerId,
         retainImage: settings.retainImage,
         thumbnailPath: thumbPath,
       );
 
       final scanId = await _ref.read(aiScanDaoProvider).insertScan(scanEntry, result);
+
+      // The usage card is now stale by exactly this scan.
+      _ref.invalidate(aiUsageSummaryProvider);
 
       state = ScanStateSuccess(
         result: result,
@@ -734,6 +742,27 @@ class ScannerNotifier extends StateNotifier<ScanState> {
 
 final scannerNotifierProvider = StateNotifierProvider<ScannerNotifier, ScanState>((ref) {
   return ScannerNotifier(ref);
+});
+
+/// Start of the current calendar month, local time.
+///
+/// Usage is reported per month because that is the window provider quotas and
+/// bills reset on. Derived from [DateTime.now] at read time rather than cached,
+/// so a session open across midnight on the 1st reports the new month.
+DateTime startOfCurrentMonth() {
+  final DateTime now = DateTime.now();
+  return DateTime(now.year, now.month);
+}
+
+/// AI usage for the current calendar month, for the Settings usage card.
+///
+/// A [FutureProvider] rather than derived state: nothing else needs these
+/// totals, and computing them on demand keeps an aggregate query off the scan
+/// hot path. Invalidated by [ScannerNotifier] after each scan is recorded, so
+/// the card is current without polling.
+final aiUsageSummaryProvider = FutureProvider<AiUsageSummary>((ref) async {
+  final AiScanDao dao = ref.watch(aiScanDaoProvider);
+  return dao.getUsageSummary(since: startOfCurrentMonth());
 });
 
 // Grounded Assistant State

@@ -153,6 +153,80 @@ class DetectedFood {
   }
 }
 
+/// Token counts a provider reported for one request.
+///
+/// Every field is nullable rather than zero-defaulted. A provider that omits
+/// `usage` has told us nothing, and recording zero would make an unmeasured scan
+/// indistinguishable from a free one once the column is summed — the running
+/// total would read as authoritative while quietly understating real spend.
+class TokenUsage {
+  const TokenUsage({this.promptTokens, this.completionTokens});
+
+  static const TokenUsage unknown = TokenUsage();
+
+  final int? promptTokens;
+  final int? completionTokens;
+
+  /// True when the provider reported nothing usable.
+  bool get isUnknown => promptTokens == null && completionTokens == null;
+
+  /// Null when nothing was reported; a partial report counts what is there.
+  int? get totalTokens =>
+      isUnknown ? null : (promptTokens ?? 0) + (completionTokens ?? 0);
+
+  /// Sums two reports, treating an absent count as absent rather than as zero.
+  ///
+  /// A scan that needed a JSON repair retry made two billable requests. The user
+  /// paid for both, so both are recorded; keeping only the second would
+  /// under-report every repaired scan by roughly the cost of an image upload,
+  /// which is the expensive half.
+  TokenUsage operator +(TokenUsage other) => TokenUsage(
+        promptTokens: _addReported(promptTokens, other.promptTokens),
+        completionTokens:
+            _addReported(completionTokens, other.completionTokens),
+      );
+
+  static int? _addReported(int? a, int? b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    return a + b;
+  }
+
+  /// Reads the `usage` block from an OpenAI-compatible response body.
+  ///
+  /// All three providers return it beside `choices`, but none is contractually
+  /// obliged to and the values are untrusted JSON, so anything unparseable
+  /// yields [unknown] rather than a fabricated count.
+  static TokenUsage fromResponseBody(Object? data) {
+    if (data is! Map) return unknown;
+    final Object? usage = data['usage'];
+    if (usage is! Map) return unknown;
+    return TokenUsage(
+      promptTokens: coerceTokenCount(usage['prompt_tokens']),
+      completionTokens: coerceTokenCount(usage['completion_tokens']),
+    );
+  }
+
+  /// A non-negative whole number, or null.
+  ///
+  /// Rejects fractional values instead of rounding them: a token count is an
+  /// integer by definition, so a fractional one means the response shape is not
+  /// what we think it is, and guessing would launder that into a real total.
+  static int? coerceTokenCount(Object? value) {
+    if (value is int) return value >= 0 ? value : null;
+    if (value is num) {
+      final double d = value.toDouble();
+      if (!d.isFinite || d < 0 || d != d.roundToDouble()) return null;
+      return d.toInt();
+    }
+    if (value is String) {
+      final int? parsed = int.tryParse(value.trim());
+      return parsed != null && parsed >= 0 ? parsed : null;
+    }
+    return null;
+  }
+}
+
 /// A complete, validated analysis of one photo.
 class ScanResult {
   const ScanResult({
@@ -166,6 +240,7 @@ class ScanResult {
     this.latencyMs,
     this.providerId,
     this.providerName,
+    this.usage = TokenUsage.unknown,
   });
 
   final ScanStatus status;
@@ -195,6 +270,10 @@ class ScanResult {
 
   /// Display name for [providerId], e.g. "Groq".
   final String? providerName;
+
+  /// Tokens this scan consumed, summed across the initial request and any JSON
+  /// repair retry. [TokenUsage.unknown] when the provider reported nothing.
+  final TokenUsage usage;
 
   /// Below this, portion estimates are not trustworthy enough to auto-accept.
   static const double kLowConfidenceThreshold = 0.45;
@@ -231,6 +310,7 @@ class ScanResult {
     int? latencyMs,
     String? providerId,
     String? providerName,
+    TokenUsage? usage,
   }) =>
       ScanResult(
         status: status ?? this.status,
@@ -243,6 +323,7 @@ class ScanResult {
         latencyMs: latencyMs ?? this.latencyMs,
         providerId: providerId ?? this.providerId,
         providerName: providerName ?? this.providerName,
+        usage: usage ?? this.usage,
       );
 
   /// Recompute the total from the current food list. Called after every edit.
@@ -265,6 +346,9 @@ class ScanResult {
         if (latencyMs != null) 'latency_ms': latencyMs,
         if (providerId != null) 'provider_id': providerId,
         if (providerName != null) 'provider_name': providerName,
+        if (usage.promptTokens != null) 'prompt_tokens': usage.promptTokens,
+        if (usage.completionTokens != null)
+          'completion_tokens': usage.completionTokens,
       };
 
   String encode() => jsonEncode(toJson());
