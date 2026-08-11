@@ -509,6 +509,8 @@ class _ProviderCard extends ConsumerWidget {
           if (hasKey) ...<Widget>[
             const Divider(),
             _ModelPicker(provider: provider, settings: settings),
+            const SizedBox(height: Space.md),
+            _ChatModelPicker(provider: provider, settings: settings),
           ],
         ],
       ),
@@ -590,6 +592,63 @@ class _ModelPicker extends ConsumerWidget {
                 const SizedBox(height: Space.xs),
                 Text(
                   '${visionIds.length} image-capable model(s) available.',
+                  style: textTheme.bodySmall,
+                ),
+              ],
+            );
+          },
+        );
+  }
+}
+
+/// Chat model selector, populated from the provider's live listing.
+class _ChatModelPicker extends ConsumerWidget {
+  const _ChatModelPicker({required this.provider, required this.settings});
+
+  final AiProvider provider;
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final TextTheme textTheme = context.text;
+    final String selected = settings.chatModelFor(provider);
+
+    return ref.watch(availableModelsProvider(provider)).when(
+          loading: () => const SizedBox.shrink(),
+          error: (Object error, StackTrace stack) => const SizedBox.shrink(),
+          data: (List<AiModelInfo> models) {
+            final List<String> chatIds = models
+                .where((AiModelInfo m) => m.active)
+                .map((AiModelInfo m) => m.id)
+                .toList();
+
+            if (!chatIds.contains(selected)) chatIds.insert(0, selected);
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                DropdownButtonFormField<String>(
+                  initialValue: selected,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Chat model'),
+                  items: <DropdownMenuItem<String>>[
+                    for (final String id in chatIds)
+                      DropdownMenuItem<String>(
+                        value: id,
+                        child: Text(id, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (String? value) {
+                    if (value != null) {
+                      ref
+                          .read(settingsProvider.notifier)
+                          .setChatModel(provider, value);
+                    }
+                  },
+                ),
+                const SizedBox(height: Space.xs),
+                Text(
+                  '${chatIds.length} chat model(s) available.',
                   style: textTheme.bodySmall,
                 ),
               ],
