@@ -31,6 +31,7 @@ class DashboardScreen extends ConsumerWidget {
     final AsyncValue<Map<MealSlot, List<FoodEntry>>> bySlotAsync =
         ref.watch(dailyEntriesBySlotProvider);
     final int water = ref.watch(waterProvider);
+    final int waterTarget = ref.watch(waterTargetProvider);
 
     return ScreenScaffold(
       title: 'CalTrack',
@@ -83,6 +84,7 @@ class DashboardScreen extends ConsumerWidget {
             const SectionHeader(label: 'Water'),
             _WaterCard(
               amountMl: water,
+              targetMl: waterTarget,
               onAdd: () => ref.read(waterProvider.notifier).addWater(250),
               onRemove: () => ref.read(waterProvider.notifier).addWater(-250),
             ),
@@ -170,11 +172,18 @@ class _MealSlotList extends StatelessWidget {
 class _WaterCard extends StatelessWidget {
   const _WaterCard({
     required this.amountMl,
+    required this.targetMl,
     required this.onAdd,
     required this.onRemove,
   });
 
   final int amountMl;
+
+  /// The user's real target from `daily_goal.waterMl`, resolved by
+  /// [waterTargetProvider]. Passed in rather than watched here so this card
+  /// stays presentational, matching how [amountMl] arrives.
+  final int targetMl;
+
   final VoidCallback onAdd;
   final VoidCallback onRemove;
 
@@ -182,8 +191,7 @@ class _WaterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppColors colors = context.colors;
     final TextTheme textTheme = context.text;
-    final double ratio =
-        (amountMl / kDefaultWaterTargetMl).clamp(0.0, 1.0).toDouble();
+    final double ratio = (amountMl / targetMl).clamp(0.0, 1.0).toDouble();
 
     return AppCard(
       elevated: true,
@@ -203,7 +211,7 @@ class _WaterCard extends StatelessWidget {
                 ),
               ),
               Text(
-                'of $kDefaultWaterTargetMl ml',
+                'of $targetMl ml',
                 style: textTheme.bodySmall,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
