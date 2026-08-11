@@ -8,6 +8,7 @@ import '../ai/ai_client.dart';
 import '../ai/ai_router.dart';
 import '../ai/errors.dart';
 import '../ai/provider_config.dart';
+import '../ai/validate_nutrition.dart';
 import '../core/services/image_processing_service.dart';
 import '../core/services/secure_storage_service.dart';
 import '../data/db/daos.dart';
@@ -640,6 +641,37 @@ class ScanStateError extends ScanState {
   final AiFailure failure;
 }
 
+/// This exact image was scanned before, and the earlier result can be replayed
+/// instead of paying for another provider call.
+///
+/// A distinct state rather than an automatic short-circuit: the user chooses.
+/// Silently returning an earlier answer would be the same substitution the
+/// provider-attribution line exists to prevent, and the hash cannot tell a
+/// deliberate re-scan from an accidental re-pick.
+class ScanStateDuplicateFound extends ScanState {
+  const ScanStateDuplicateFound({
+    required this.previous,
+    required this.result,
+    required this.file,
+    required this.processedImage,
+  });
+
+  /// The stored scan row, for its timestamp and provider attribution.
+  final AiScanEntry previous;
+
+  /// The earlier result, decoded and **re-validated** — never the stored
+  /// numbers verbatim. See [ScannerNotifier.processImageFile].
+  final ScanResult result;
+
+  /// Kept so "scan again" can proceed without re-picking the image.
+  final File file;
+
+  /// The image just compressed for this attempt. Carried so accepting the
+  /// replay produces a normal [ScanStateSuccess] — the user is confirming the
+  /// photo in front of them, not the one stored months ago.
+  final ProcessedImage processedImage;
+}
+
 class ScannerNotifier extends StateNotifier<ScanState> {
   ScannerNotifier(this._ref) : super(const ScanStateIdle());
 
@@ -651,7 +683,11 @@ class ScannerNotifier extends StateNotifier<ScanState> {
     state = const ScanStateIdle();
   }
 
-  Future<void> processImageFile(File file) async {
+  /// Analyses [file], offering to replay an earlier scan of the same image.
+  ///
+  /// [skipCache] forces a real provider call, which is what "scan again" on the
+  /// duplicate prompt does.
+  Future<void> processImageFile(File file, {bool skipCache = false}) async {
     final CancelToken token = CancelToken();
     _cancelToken = token;
     state = ScanStateAnalyzing('Compressing image', token);
@@ -661,6 +697,20 @@ class ScannerNotifier extends StateNotifier<ScanState> {
 
     try {
       final processedImage = await ImageProcessingService.compressAndStripExif(file);
+
+      // Checked before the router so a hit costs no quota and no upload. The
+      // hash covers the compressed, EXIF-stripped bytes, so this is an exact
+      // match on processed input rather than a visual similarity guess.
+      if (!skipCache) {
+        final ScanStateDuplicateFound? duplicate = await _findDuplicate(
+          processedImage,
+          file,
+        );
+        if (duplicate != null) {
+          state = duplicate;
+          return;
+        }
+      }
 
       final AiRouter router = _ref.read(aiRouterProvider);
       final settings = _ref.read(settingsProvider);
@@ -737,6 +787,60 @@ class ScannerNotifier extends StateNotifier<ScanState> {
   void cancelScan() {
     _cancelToken?.cancel();
     state = const ScanStateIdle();
+  }
+
+  /// Looks for a replayable earlier scan of the same processed image.
+  ///
+  /// Returns null — meaning "scan normally" — for every failure mode: no row,
+  /// undecodable JSON, or a result that validation empties. A cache miss must
+  /// never become a scan failure, so nothing here throws.
+  Future<ScanStateDuplicateFound?> _findDuplicate(
+    ProcessedImage processedImage,
+    File file,
+  ) async {
+    final AiScanEntry? previous = await _ref
+        .read(aiScanDaoProvider)
+        .findReusableScanByHash(processedImage.sha256Hash);
+    if (previous == null) return null;
+
+    // Decoded and re-validated in one step, never replayed verbatim — see
+    // revalidateStoredResult for why that is load-bearing rather than tidy.
+    // Null covers undecodable JSON and a result validation empties; both mean
+    // there is nothing to offer, so the caller falls through to a real scan.
+    final ScanResult? revalidated = revalidateStoredResult(previous.resultJson);
+    if (revalidated == null) return null;
+
+    return ScanStateDuplicateFound(
+      previous: previous,
+      result: revalidated,
+      file: file,
+      processedImage: processedImage,
+    );
+  }
+
+  /// Accepts the replayed result from [ScanStateDuplicateFound].
+  ///
+  /// Writes no new `ai_scan` row. The scan did not happen: inserting one would
+  /// inflate the Settings usage count with a scan that cost nothing and make
+  /// the cache appear to spend what it saved. The diary entry links to the
+  /// original scan through the existing `food_entry.scanId` foreign key.
+  void acceptDuplicate() {
+    final ScanState current = state;
+    if (current is! ScanStateDuplicateFound) return;
+
+    state = ScanStateSuccess(
+      result: current.result,
+      processedImage: current.processedImage,
+      scanId: current.previous.id,
+      thumbnailPath: current.previous.thumbnailPath,
+    );
+  }
+
+  /// Rejects the replay and runs a real scan of the same file.
+  Future<void> rescanIgnoringDuplicate() async {
+    final ScanState current = state;
+    if (current is! ScanStateDuplicateFound) return;
+    await processImageFile(current.file, skipCache: true);
   }
 }
 

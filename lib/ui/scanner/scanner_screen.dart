@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../ai/errors.dart';
 import '../../ai/provider_config.dart';
 import '../../core/theme/tokens.dart';
+import '../../data/models/ai_scan_entry.dart';
 import '../../data/models/nutrition.dart';
 import '../../data/models/scan_result.dart';
 import '../../providers/providers.dart';
@@ -272,6 +273,20 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
             },
             onEditResults: () => _showEditor(result, scanId),
           ),
+        ScanStateDuplicateFound(:final previous, :final result) => SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(Space.lg),
+              child: _DuplicateScanView(
+                previous: previous,
+                result: result,
+                onReuse: () =>
+                    ref.read(scannerNotifierProvider.notifier).acceptDuplicate(),
+                onRescan: () => ref
+                    .read(scannerNotifierProvider.notifier)
+                    .rescanIgnoringDuplicate(),
+              ),
+            ),
+          ),
         ScanStateError(:final failure) => SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(Space.lg),
@@ -295,6 +310,129 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
           ),
       },
     );
+  }
+}
+
+/// Offers to replay an earlier scan of a byte-identical image.
+///
+/// Presents the earlier result rather than assuming it: the same photo can be
+/// picked twice by accident, and it can also be re-scanned on purpose because
+/// the first answer looked wrong. Only the user knows which, so "Scan again" is
+/// given equal weight and nothing is accepted automatically.
+class _DuplicateScanView extends StatelessWidget {
+  const _DuplicateScanView({
+    required this.previous,
+    required this.result,
+    required this.onReuse,
+    required this.onRescan,
+  });
+
+  final AiScanEntry previous;
+  final ScanResult result;
+  final VoidCallback onReuse;
+  final VoidCallback onRescan;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
+    final TextTheme textTheme = context.text;
+
+    return Container(
+      padding: const EdgeInsets.all(Space.xl),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(Radii.xxl),
+        border: Border.all(color: colors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.history_rounded, color: colors.accent, size: 28),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: Text(
+                  "You've scanned this photo before",
+                  style: textTheme.titleLarge,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.md),
+          Text(
+            _describePrevious(),
+            style: textTheme.bodyMedium,
+          ),
+          const SizedBox(height: Space.lg),
+          Text(
+            '${result.total.calories.round()} kcal',
+            style: textTheme.headlineSmall,
+          ),
+          Text(
+            result.foods.map((DetectedFood f) => f.name).join(', '),
+            style: textTheme.bodySmall,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: Space.xl),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: Space.md + 2),
+              ),
+              onPressed: onReuse,
+              icon: const Icon(Icons.check_rounded),
+              label: const Text('Use these results'),
+            ),
+          ),
+          const SizedBox(height: Space.md),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: Space.md + 2),
+              ),
+              onPressed: onRescan,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Scan again'),
+            ),
+          ),
+          const SizedBox(height: Space.md),
+          Text(
+            'Scanning again costs another AI request.',
+            style: textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// When, and by which provider. The provider is named for the same reason the
+  /// result card names it: a stored number's source is part of the number.
+  String _describePrevious() {
+    final Duration age = DateTime.now().difference(previous.createdAt);
+    final String when;
+    if (age.inMinutes < 1) {
+      when = 'moments ago';
+    } else if (age.inHours < 1) {
+      when = '${age.inMinutes} min ago';
+    } else if (age.inDays < 1) {
+      when = '${age.inHours}h ago';
+    } else if (age.inDays == 1) {
+      when = 'yesterday';
+    } else {
+      when = '${age.inDays} days ago';
+    }
+
+    final String? provider = previous.providerId == null
+        ? null
+        : AiProviderX.fromId(previous.providerId)?.displayName;
+
+    return provider == null
+        ? 'Analysed $when.'
+        : 'Analysed $when by $provider.';
   }
 }
 

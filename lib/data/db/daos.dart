@@ -280,6 +280,49 @@ class AiScanDao {
     });
   }
 
+  /// The most recent reusable scan of the image with [imageSha256], or null.
+  ///
+  /// "Reusable" is narrower than "present". A row qualifies only when its status
+  /// is `ok` and its stored result JSON is non-empty: an `unidentifiable` scan
+  /// has nothing worth replaying, and offering to reuse one would just hand back
+  /// the failure the user is retrying.
+  ///
+  /// [imageSha256] is the hash of the *original file bytes*, taken by
+  /// [ImageProcessingService.compressAndStripExif] before compression. A match
+  /// therefore means the identical file was submitted again — the same gallery
+  /// item picked twice — not that two photographs look alike. Two camera
+  /// captures of one plate differ in sensor noise and EXIF timestamp, so they
+  /// will not collide, which is the conservative direction: a missed reuse costs
+  /// one request, a false reuse would attach the wrong numbers to a meal.
+  ///
+  /// Populates [AiScanEntry.resultJson] via a join. Every other read of this
+  /// table left that field null — `fromMap` accepts it as a named parameter that
+  /// no caller passed — which made stored results write-only.
+  ///
+  /// The caller must re-validate the decoded result rather than trusting it; see
+  /// [revalidateStoredResult].
+  Future<AiScanEntry?> findReusableScanByHash(String imageSha256) async {
+    if (imageSha256.isEmpty) return null;
+    final Database db = await DatabaseHelper.instance;
+    final List<Map<String, dynamic>> maps = await db.rawQuery('''
+      SELECT s.*, r.resultJson AS resultJson
+      FROM ai_scan s
+      INNER JOIN ai_scan_result r ON r.scanId = s.id
+      WHERE s.imageSha256 = ?
+        AND s.status = ?
+        AND r.resultJson IS NOT NULL
+        AND r.resultJson != ''
+      ORDER BY s.createdAt DESC, s.id DESC
+      LIMIT 1
+    ''', <Object?>[imageSha256, ScanStatus.ok.wire],);
+
+    if (maps.isEmpty) return null;
+    return AiScanEntry.fromMap(
+      maps.first,
+      resultJson: maps.first['resultJson'] as String?,
+    );
+  }
+
   Future<List<AiScanEntry>> getScansToPurge(int keepDays) async {
     final Database db = await DatabaseHelper.instance;
     final DateTime cutoff = DateTime.now().subtract(Duration(days: keepDays));

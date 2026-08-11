@@ -174,3 +174,33 @@ class NutritionValidator {
     return math.min(v, max);
   }
 }
+
+/// Decodes a stored scan result and puts it back through validation.
+///
+/// The single entry point for replaying a persisted result, so no caller can
+/// accidentally present stored numbers as validated ones. Returns null when the
+/// text is undecodable or when validation leaves nothing usable — both mean
+/// "no result to reuse", which the duplicate-scan flow treats as a cache miss.
+///
+/// Re-validating is not redundant with the validation the result already passed:
+///
+///  * [ScanResult.toJson] never serialised [ScanResult.validationNotes], so a
+///    decoded result arrives with the validator's disclosures stripped.
+///    Replaying it verbatim would show corrected figures as if the model had
+///    produced them — the opposite of what those notes exist for.
+///  * The thresholds in [NutritionValidator] will tighten over time. A stored
+///    result must clear the *current* rules, not the ones in force when it was
+///    written.
+///  * The row is a plain SQLite file on the device. Treating it as trusted input
+///    because it originated locally would be a strictly weaker check than the
+///    one applied to the provider response it came from.
+///
+/// Validation is pure arithmetic over a handful of items, so there is no cost
+/// argument for skipping it.
+ScanResult? revalidateStoredResult(String? resultJson) {
+  final ScanResult? decoded = ScanResult.decode(resultJson);
+  if (decoded == null) return null;
+
+  final ScanResult revalidated = const NutritionValidator().validate(decoded);
+  return revalidated.isEmpty ? null : revalidated;
+}

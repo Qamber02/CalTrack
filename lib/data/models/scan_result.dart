@@ -352,4 +352,69 @@ class ScanResult {
       };
 
   String encode() => jsonEncode(toJson());
+
+  /// Rebuilds a result from [toJson] output.
+  ///
+  /// Deliberately does **not** restore [validationNotes]: [toJson] never wrote
+  /// them, so there is nothing to restore. A caller replaying a stored result
+  /// must re-run [NutritionValidator] rather than present these numbers as
+  /// validated — see `NutritionValidator.validate`, which regenerates the
+  /// disclosures and re-applies whatever the current thresholds are, instead of
+  /// grandfathering old values past newer rules.
+  ///
+  /// [total] is recomputed from [foods] rather than read, matching the live path
+  /// where the model's own total block is discarded. A stored total that
+  /// disagreed with its own items — from a hand-edited row or a serialisation
+  /// change — cannot survive the round trip.
+  static ScanResult fromJson(Map<String, dynamic> json) {
+    final Object? rawFoods = json['foods'];
+    final List<DetectedFood> foods = rawFoods is List
+        ? rawFoods
+            .whereType<Map<String, dynamic>>()
+            .map(DetectedFood.fromJson)
+            .toList()
+        : const <DetectedFood>[];
+
+    final Object? rawQuestion = json['clarifying_question'];
+    final Object? rawNotes = json['notes'];
+
+    return ScanResult(
+      status: ScanStatusX.parse(json['status'] as String?),
+      foods: foods,
+      total: foods.fold<Nutrition>(
+        Nutrition.zero,
+        (Nutrition acc, DetectedFood f) => acc + f.nutrition,
+      ),
+      notes: rawNotes is String ? rawNotes : '',
+      validationNotes: const <ValidationNote>[],
+      clarifyingQuestion: rawQuestion is String && rawQuestion.trim().isNotEmpty
+          ? rawQuestion.trim()
+          : null,
+      modelId: json['model_id'] as String?,
+      latencyMs: TokenUsage.coerceTokenCount(json['latency_ms']),
+      providerId: json['provider_id'] as String?,
+      providerName: json['provider_name'] as String?,
+      usage: TokenUsage(
+        promptTokens: TokenUsage.coerceTokenCount(json['prompt_tokens']),
+        completionTokens: TokenUsage.coerceTokenCount(json['completion_tokens']),
+      ),
+    );
+  }
+
+  /// Decodes [encode] output, or null when the stored text is not a usable
+  /// result.
+  ///
+  /// Returns null rather than throwing: the only caller is the duplicate-scan
+  /// lookup, where an undecodable row means "no cache hit, scan normally". A
+  /// throw there would turn a stale row into a failed scan.
+  static ScanResult? decode(String? source) {
+    if (source == null || source.isEmpty) return null;
+    try {
+      final Object? decoded = jsonDecode(source);
+      if (decoded is! Map<String, dynamic>) return null;
+      return fromJson(decoded);
+    } on FormatException {
+      return null;
+    }
+  }
 }

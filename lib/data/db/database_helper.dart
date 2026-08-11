@@ -17,7 +17,7 @@ class DatabaseHelper {
 
   /// Schema version the code expects. Bump by exactly one per schema change and
   /// register the matching step in [_migrations] — see that field's doc.
-  static const int latestVersion = 2;
+  static const int latestVersion = 3;
 
   static Future<Database>? _open;
   static String? _overridePath;
@@ -198,6 +198,34 @@ class DatabaseHelper {
     2: (Database db) async {
       await addColumnIfMissing(db, 'ai_scan', 'completionTokens', 'INTEGER');
       await addColumnIfMissing(db, 'ai_scan', 'providerId', 'TEXT');
+    },
+
+    // Duplicate-image lookup. `imageSha256` shipped in v1 and has been written
+    // on every scan since, but nothing ever queried it, so the only index on
+    // this table covers createdAt. Checking a hash before calling a provider
+    // would otherwise scan every scan ever taken, on the latency path of the
+    // feature meant to avoid a network round trip.
+    //
+    // Not UNIQUE: the same photo may legitimately be scanned more than once
+    // (a re-scan after the offer is declined), and the lookup wants the most
+    // recent match rather than a constraint violation.
+    //
+    // The second index is on the child side of the ai_scan_result foreign key.
+    // SQLite does not index foreign keys automatically, and without it the
+    // lookup's join drives from ai_scan_result — a full scan of one JSON blob
+    // per scan ever recorded — which made the hash index above useless for the
+    // query it was added for (EXPLAIN QUERY PLAN confirms both plans). It also
+    // means the existing ON DELETE CASCADE re-scanned that table on every
+    // delete.
+    3: (Database db) async {
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_ai_scan_sha '
+        'ON ai_scan(imageSha256)',
+      );
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_ai_scan_result_scan '
+        'ON ai_scan_result(scanId)',
+      );
     },
   };
 
