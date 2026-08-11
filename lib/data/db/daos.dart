@@ -218,11 +218,24 @@ class LogsDao {
   // Weight logs
   Future<void> logWeight(String date, double weightKg) async {
     final Database db = await DatabaseHelper.instance;
-    await db.insert(
+    final List<Map<String, dynamic>> existing = await db.query(
       'weight_log',
-      WeightLog(date: date, weightKg: weightKg).toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      where: 'date = ?',
+      whereArgs: <Object>[date],
     );
+    if (existing.isNotEmpty) {
+      await db.update(
+        'weight_log',
+        <String, Object?>{'weightKg': weightKg},
+        where: 'date = ?',
+        whereArgs: <Object>[date],
+      );
+    } else {
+      await db.insert(
+        'weight_log',
+        WeightLog(date: date, weightKg: weightKg).toMap(),
+      );
+    }
   }
 
   Future<List<WeightLog>> getWeightLogs({int limit = 30}) async {
@@ -233,6 +246,11 @@ class LogsDao {
       limit: limit,
     );
     return maps.map(WeightLog.fromMap).toList();
+  }
+
+  Future<void> deleteWeightLog(int id) async {
+    final Database db = await DatabaseHelper.instance;
+    await db.delete('weight_log', where: 'id = ?', whereArgs: [id]);
   }
 
   // Water logs

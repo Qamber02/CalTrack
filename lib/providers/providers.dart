@@ -16,6 +16,7 @@ import '../data/models/ai_scan_entry.dart';
 import '../data/models/chat_message.dart';
 import '../data/models/daily_goal.dart';
 import '../data/models/food_entry.dart';
+import '../data/models/log_entries.dart';
 import '../data/models/nutrition.dart';
 import '../data/models/profile.dart';
 import '../data/models/scan_result.dart';
@@ -543,6 +544,42 @@ class WaterNotifier extends StateNotifier<int> {
 final waterProvider = StateNotifierProvider<WaterNotifier, int>((ref) {
   final date = ref.watch(selectedDateProvider);
   return WaterNotifier(ref.watch(logsDaoProvider), date);
+});
+
+// Weight Log State Notifier
+class WeightLogsNotifier extends StateNotifier<AsyncValue<List<WeightLog>>> {
+  WeightLogsNotifier(this._logsDao) : super(const AsyncValue.loading()) {
+    loadLogs();
+  }
+
+  final LogsDao _logsDao;
+
+  Future<void> loadLogs() async {
+    state = const AsyncValue.loading();
+    try {
+      final logs = await _logsDao.getWeightLogs();
+      if (!mounted) return;
+      state = AsyncValue.data(logs);
+    } catch (e, st) {
+      if (!mounted) return;
+      state = AsyncValue.error(e, st);
+    }
+  }
+
+  Future<void> logWeight(String date, double weightKg) async {
+    await _logsDao.logWeight(date, weightKg);
+    await loadLogs();
+  }
+
+  Future<void> deleteWeightLog(int id) async {
+    await _logsDao.deleteWeightLog(id);
+    await loadLogs();
+  }
+}
+
+final weightLogsProvider =
+    StateNotifierProvider<WeightLogsNotifier, AsyncValue<List<WeightLog>>>((ref) {
+  return WeightLogsNotifier(ref.watch(logsDaoProvider));
 });
 
 /// Write path for the daily water target.

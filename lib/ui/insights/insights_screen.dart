@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/tokens.dart';
+import '../../data/models/log_entries.dart';
 import '../../data/models/nutrition.dart';
 import '../../providers/providers.dart';
 import '../widgets/app_widgets.dart';
@@ -24,6 +25,7 @@ class InsightsScreen extends ConsumerWidget {
       onRefresh: () async {
         ref.invalidate(weeklyCalorieTrendProvider);
         ref.invalidate(dailyEntriesProvider);
+        ref.invalidate(weightLogsProvider);
       },
       slivers: <Widget>[
         SliverPageSection(
@@ -34,9 +36,191 @@ class InsightsScreen extends ConsumerWidget {
             _MacroSplitCard(consumed: consumed),
             const SectionHeader(label: 'Targets'),
             _TargetsCard(goal: goal, consumed: consumed),
+            const SectionHeader(label: 'Weight history'),
+            const _WeightLogCard(),
           ],
         ),
       ],
+    );
+  }
+}
+
+class _WeightLogCard extends ConsumerWidget {
+  const _WeightLogCard();
+
+  void _showAddWeightDialog(BuildContext context, WidgetRef ref) {
+    final TextEditingController controller = TextEditingController();
+    String selectedDate = DateFormat('yyyy-MM-dd').format(DateTime.now());
+
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext context) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) {
+          final AppColors colors = context.colors;
+          final TextTheme textTheme = context.text;
+
+          return AlertDialog(
+            title: const Text('Log Weight'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Date: $selectedDate', style: textTheme.bodyMedium),
+                  trailing: Icon(Icons.calendar_today_rounded, color: colors.accent, size: 20),
+                  onTap: () async {
+                    final DateTime? picked = await showDatePicker(
+                      context: context,
+                      initialDate: DateTime.parse(selectedDate),
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked != null) {
+                      setState(() {
+                        selectedDate = DateFormat('yyyy-MM-dd').format(picked);
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: Space.sm),
+                TextField(
+                  controller: controller,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Weight (kg)',
+                    hintText: 'e.g. 72.5',
+                    suffixText: 'kg',
+                  ),
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final double? w = double.tryParse(controller.text.trim());
+                  if (w != null && w > 0 && w < 500) {
+                    ref.read(weightLogsProvider.notifier).logWeight(selectedDate, w);
+                    Navigator.pop(context);
+                  }
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<WeightLog>> logsAsync = ref.watch(weightLogsProvider);
+    final AppColors colors = context.colors;
+    final TextTheme textTheme = context.text;
+
+    return AppCard(
+      child: logsAsync.when(
+        loading: () => const SizedBox(
+          height: 120,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+        error: (Object e, StackTrace s) => const EmptyState(
+          icon: Icons.error_outline_rounded,
+          message: "Couldn't load weight history.",
+          compact: true,
+        ),
+        data: (List<WeightLog> rawLogs) {
+          final List<WeightLog> logs = rawLogs.reversed.toList();
+          final WeightLog? latest = rawLogs.isNotEmpty ? rawLogs.first : null;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        latest != null ? '${latest.weightKg} kg' : 'No weight logged',
+                        style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      if (latest != null)
+                        Text(
+                          'Last logged ${latest.date}',
+                          style: textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                        ),
+                    ],
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _showAddWeightDialog(context, ref),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Log weight'),
+                  ),
+                ],
+              ),
+              if (logs.length >= 2) ...<Widget>[
+                const SizedBox(height: Space.lg),
+                SizedBox(
+                  height: 150,
+                  child: LineChart(
+                    LineChartData(
+                      gridData: const FlGridData(show: false),
+                      titlesData: FlTitlesData(
+                        leftTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        rightTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        topTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        bottomTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 24,
+                            getTitlesWidget: (double value, TitleMeta meta) {
+                              final int idx = value.toInt();
+                              if (idx < 0 || idx >= logs.length) {
+                                return const SizedBox.shrink();
+                              }
+                              return Text(
+                                DateFormat('M/d').format(DateTime.parse(logs[idx].date)),
+                                style: textTheme.labelSmall,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      borderData: FlBorderData(show: false),
+                      lineBarsData: <LineChartBarData>[
+                        LineChartBarData(
+                          spots: <FlSpot>[
+                            for (int i = 0; i < logs.length; i++)
+                              FlSpot(i.toDouble(), logs[i].weightKg),
+                          ],
+                          isCurved: true,
+                          color: colors.accent,
+                          barWidth: 3,
+                          isStrokeCapRound: true,
+                          dotData: const FlDotData(show: true),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
     );
   }
 }
