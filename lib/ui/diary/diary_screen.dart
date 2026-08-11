@@ -126,6 +126,7 @@ class _DayTotalCard extends StatelessWidget {
 
     return AppCard(
       elevated: true,
+      glass: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -239,6 +240,7 @@ class _MealSection extends ConsumerWidget {
           ),
         ),
         AppCard(
+          glass: true,
           padding: EdgeInsets.zero,
           child: entries.isEmpty
               ? EmptyState(

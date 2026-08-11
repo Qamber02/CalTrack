@@ -70,6 +70,7 @@ class DashboardScreen extends ConsumerWidget {
             ),
             AppCard(
               elevated: true,
+              glass: true,
               child: MacroSummaryRow(
                 proteinConsumed: consumed.proteinG,
                 proteinTarget: goal.proteinG,
@@ -139,6 +140,7 @@ class _MealSlotList extends StatelessWidget {
             for (final MealSlot slot in MealSlot.values) ...<Widget>[
               AppCard(
                 onTap: onOpenDiary,
+                glass: true,
                 padding: const EdgeInsets.symmetric(
                   horizontal: Space.lg,
                   vertical: Space.md,
@@ -201,6 +203,7 @@ class _WaterCard extends StatelessWidget {
 
     return AppCard(
       elevated: true,
+      glass: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[

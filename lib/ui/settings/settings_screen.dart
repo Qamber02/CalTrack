@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../../ai/ai_router.dart';
@@ -8,6 +9,7 @@ import '../../core/services/backup_service.dart';
 import '../../core/services/image_processing_service.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/db/daos.dart';
+import '../../data/models/profile.dart';
 import '../../data/models/scan_result.dart';
 import '../../providers/providers.dart';
 import '../widgets/app_widgets.dart';
@@ -58,9 +60,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   /// Probes the provider and reports a specific verdict.
-  ///
-  /// Exists because "You're offline" was indistinguishable from a missing
-  /// permission, a DNS failure, a bad key, and a blocked host.
   Future<void> _testConnection(AiProvider provider) async {
     setState(() => _testingProvider = provider);
     try {
@@ -185,6 +184,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         SliverPageSection(
           children: <Widget>[
             AppCard(
+              glass: true,
               child: Row(
                 children: <Widget>[
                   ClipRRect(
@@ -213,6 +213,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
             ),
+            const SectionHeader(label: 'Profile & body metrics'),
+            const _ProfileMetricsCard(),
             const SectionHeader(label: 'AI providers'),
             _ProviderOrderCard(settings: settings),
             for (final AiProvider provider in AiProvider.values)
@@ -787,4 +789,231 @@ class _PreferencesCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Profile and physical body metrics card in Settings.
+class _ProfileMetricsCard extends ConsumerWidget {
+  const _ProfileMetricsCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<Profile?> profileAsync = ref.watch(profileProvider);
+    final AppColors colors = context.colors;
+    final TextTheme textTheme = context.text;
+
+    return AppCard(
+      elevated: true,
+      glass: true,
+      child: profileAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (Object e, StackTrace st) => const Text('Could not load profile metrics'),
+        data: (Profile? profile) {
+          if (profile == null) {
+            return const Text('No profile saved yet.');
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(Icons.person_outline_rounded, color: colors.accent),
+                  const SizedBox(width: Space.xs),
+                  Expanded(
+                    child: Text('Body Metrics & Targets', style: textTheme.titleMedium),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _showEditProfileDialog(context, ref, profile),
+                    icon: const Icon(Icons.edit_rounded, size: 16),
+                    label: const Text('Edit'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.sm),
+              StatRow(
+                label: 'Height',
+                value: '${profile.heightCm.round()} cm',
+              ),
+              StatRow(
+                label: 'Current weight',
+                value: '${profile.weightKg} kg',
+              ),
+              StatRow(
+                label: 'Target weight',
+                value: '${profile.targetWeightKg} kg',
+              ),
+              StatRow(
+                label: 'Age / Sex',
+                value: '${profile.age} yrs · ${profile.sex.name.toUpperCase()}',
+              ),
+              StatRow(
+                label: 'Primary Goal',
+                value: profile.goal.label,
+              ),
+              StatRow(
+                label: 'Activity Level',
+                value: profile.activityLevel.label,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+Future<void> _showEditProfileDialog(
+  BuildContext context,
+  WidgetRef ref,
+  Profile profile,
+) async {
+  final TextEditingController ageCtrl = TextEditingController(text: '${profile.age}');
+  final TextEditingController heightCtrl = TextEditingController(text: '${profile.heightCm}');
+  final TextEditingController weightCtrl = TextEditingController(text: '${profile.weightKg}');
+  final TextEditingController targetWeightCtrl =
+      TextEditingController(text: '${profile.targetWeightKg}');
+
+  BiologicalSex selectedSex = profile.sex;
+  ActivityLevel selectedActivity = profile.activityLevel;
+  WeightGoal selectedGoal = profile.goal;
+
+  await showDialog<void>(
+    context: context,
+    builder: (BuildContext context) => StatefulBuilder(
+      builder: (BuildContext context, StateSetter setState) {
+        return AlertDialog(
+          title: const Text('Edit Profile & Body Metrics'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextField(
+                        controller: ageCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Age (years)'),
+                      ),
+                    ),
+                    const SizedBox(width: Space.md),
+                    Expanded(
+                      child: DropdownButtonFormField<BiologicalSex>(
+                        initialValue: selectedSex,
+                        decoration: const InputDecoration(labelText: 'Sex'),
+                        items: BiologicalSex.values.map((BiologicalSex s) {
+                          return DropdownMenuItem<BiologicalSex>(
+                            value: s,
+                            child: Text(s.name.toUpperCase()),
+                          );
+                        }).toList(),
+                        onChanged: (BiologicalSex? s) {
+                          if (s != null) setState(() => selectedSex = s);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Space.sm),
+                TextField(
+                  controller: heightCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Height (cm)'),
+                ),
+                const SizedBox(height: Space.sm),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextField(
+                        controller: weightCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Current Weight (kg)'),
+                      ),
+                    ),
+                    const SizedBox(width: Space.md),
+                    Expanded(
+                      child: TextField(
+                        controller: targetWeightCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Target Weight (kg)'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Space.sm),
+                DropdownButtonFormField<WeightGoal>(
+                  initialValue: selectedGoal,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Primary Goal'),
+                  items: WeightGoal.values.map((WeightGoal g) {
+                    return DropdownMenuItem<WeightGoal>(
+                      value: g,
+                      child: Text(g.label),
+                    );
+                  }).toList(),
+                  onChanged: (WeightGoal? g) {
+                    if (g != null) setState(() => selectedGoal = g);
+                  },
+                ),
+                const SizedBox(height: Space.sm),
+                DropdownButtonFormField<ActivityLevel>(
+                  initialValue: selectedActivity,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Activity Level'),
+                  items: ActivityLevel.values.map((ActivityLevel a) {
+                    return DropdownMenuItem<ActivityLevel>(
+                      value: a,
+                      child: Text(a.label, overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
+                  onChanged: (ActivityLevel? a) {
+                    if (a != null) setState(() => selectedActivity = a);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final int? age = int.tryParse(ageCtrl.text.trim());
+                final double? height = double.tryParse(heightCtrl.text.trim());
+                final double? weight = double.tryParse(weightCtrl.text.trim());
+                final double? targetWeight = double.tryParse(targetWeightCtrl.text.trim());
+
+                if (age != null && height != null && weight != null && targetWeight != null) {
+                  final Profile updated = profile.copyWith(
+                    age: age,
+                    sex: selectedSex,
+                    heightCm: height,
+                    weightKg: weight,
+                    targetWeightKg: targetWeight,
+                    activityLevel: selectedActivity,
+                    goal: selectedGoal,
+                  );
+
+                  await ref.read(profileProvider.notifier).saveProfile(updated);
+
+                  // Update weight log for today
+                  final String today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+                  await ref.read(logsDaoProvider).logWeight(today, weight);
+
+                  ref.invalidate(profileProvider);
+                  ref.invalidate(dailyGoalProvider);
+                  ref.invalidate(weightLogsProvider);
+
+                  if (context.mounted) Navigator.pop(context);
+                }
+              },
+              child: const Text('Save Profile'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

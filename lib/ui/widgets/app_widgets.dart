@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/tokens.dart';
@@ -12,11 +13,6 @@ const double kBottomBarHeight = 72;
 const double kPageGutter = Space.lg;
 
 /// A sliver-based page shell with a large title and a correct bottom inset.
-///
-/// Every tab screen uses this instead of its own `Scaffold`. Three reasons:
-/// nested Scaffolds each bring their own AppBar and background; slivers give a
-/// collapsing title for free; and the bottom-inset budget is computed in exactly
-/// one place rather than being forgotten per screen.
 class ScreenScaffold extends StatelessWidget {
   const ScreenScaffold({
     super.key,
@@ -47,61 +43,88 @@ class ScreenScaffold extends StatelessWidget {
     final AppColors colors = context.colors;
     final TextTheme textTheme = context.text;
 
-    // viewPadding, not padding: `padding` is zeroed out when the keyboard is up,
-    // which would collapse the reserved space mid-scroll.
     final double systemBottom = MediaQuery.viewPaddingOf(context).bottom;
     final double bottomInset =
         reserveBottomBar ? kBottomBarHeight + systemBottom + Space.lg : Space.lg;
 
-    final Widget scrollView = CustomScrollView(
-      slivers: <Widget>[
-        SliverAppBar.large(
-          pinned: true,
-          backgroundColor: colors.bg,
-          surfaceTintColor: Colors.transparent,
-          actions: actions,
-          expandedHeight: subtitle == null ? null : 148,
-          flexibleSpace: FlexibleSpaceBar(
-            titlePadding: const EdgeInsets.only(
-              left: kPageGutter,
-              bottom: Space.md,
-              right: kPageGutter,
-            ),
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                if (leading != null) ...<Widget>[
-                  leading!,
-                  const SizedBox(width: Space.sm),
-                ],
-                Flexible(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        title,
-                        style: textTheme.headlineMedium,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (subtitle != null)
-                        Text(
-                          subtitle!,
-                          style: textTheme.bodySmall,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+    final Widget scrollView = Stack(
+      children: <Widget>[
+        // Subtle ambient glassmorphic background glow spots
+        Positioned(
+          top: -60,
+          right: -40,
+          child: Container(
+            width: 220,
+            height: 220,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.accent.withAlpha(28),
             ),
           ),
         ),
-        ...slivers,
-        SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
+        Positioned(
+          top: 280,
+          left: -80,
+          child: Container(
+            width: 240,
+            height: 240,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.water.withAlpha(18),
+            ),
+          ),
+        ),
+        CustomScrollView(
+          slivers: <Widget>[
+            SliverAppBar.large(
+              pinned: true,
+              backgroundColor: colors.bg.withAlpha(220),
+              surfaceTintColor: Colors.transparent,
+              actions: actions,
+              expandedHeight: subtitle == null ? null : 148,
+              flexibleSpace: FlexibleSpaceBar(
+                titlePadding: const EdgeInsets.only(
+                  left: kPageGutter,
+                  bottom: Space.md,
+                  right: kPageGutter,
+                ),
+                title: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    if (leading != null) ...<Widget>[
+                      leading!,
+                      const SizedBox(width: Space.sm),
+                    ],
+                    Flexible(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            title,
+                            style: textTheme.headlineMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (subtitle != null)
+                            Text(
+                              subtitle!,
+                              style: textTheme.bodySmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            ...slivers,
+            SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
+          ],
+        ),
       ],
     );
 
@@ -116,10 +139,6 @@ class ScreenScaffold extends StatelessWidget {
 }
 
 /// Wraps page content in the standard gutter and vertical rhythm.
-///
-/// Cards have `margin: EdgeInsets.zero` from the theme, so without a spacing
-/// owner adjacent cards touch — which is most of the "components into each
-/// other" complaint.
 class SliverPageSection extends StatelessWidget {
   const SliverPageSection({
     super.key,
@@ -144,8 +163,7 @@ class SliverPageSection extends StatelessWidget {
   }
 }
 
-/// A padded card. Clipping comes from the theme; this adds the interior padding
-/// and an optional tap target so call sites stop hand-rolling both.
+/// A padded glassmorphic card.
 class AppCard extends StatelessWidget {
   const AppCard({
     super.key,
@@ -154,40 +172,66 @@ class AppCard extends StatelessWidget {
     this.onTap,
     this.elevated = false,
     this.accentBorder = false,
+    this.glass = false,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
 
-  /// Uses the raised surface tone — meaningful now that light-mode
-  /// `surfaceElevated` differs from `surface`.
   final bool elevated;
-
   final bool accentBorder;
+
+  /// Enable frosted glassmorphism effect.
+  final bool glass;
 
   @override
   Widget build(BuildContext context) {
     final AppColors colors = context.colors;
-
     final Widget content = Padding(padding: padding, child: child);
 
-    return Card(
-      color: elevated ? colors.surfaceElevated : colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Radii.xl),
-        side: BorderSide(
-          color: accentBorder ? colors.accent : colors.border,
-          width: accentBorder ? 1.5 : 1,
-        ),
-      ),
-      child: onTap == null
-          ? content
-          : InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(Radii.xl),
-              child: content,
+    final Color bgColor = elevated
+        ? (glass ? colors.surfaceElevated.withAlpha(200) : colors.surfaceElevated)
+        : (glass ? colors.surface.withAlpha(190) : colors.surface);
+
+    final BorderSide borderSide = BorderSide(
+      color: accentBorder ? colors.accent : colors.border.withAlpha(180),
+      width: accentBorder ? 1.5 : 1,
+    );
+
+    final Widget innerCard = Material(
+      color: Colors.transparent,
+      child: Container(
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(Radii.xl),
+          border: Border.fromBorderSide(borderSide),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: colors.scrim.withAlpha(glass ? 15 : 10),
+              blurRadius: glass ? 12 : 6,
+              offset: const Offset(0, 4),
             ),
+          ],
+        ),
+        child: onTap == null
+            ? content
+            : InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(Radii.xl),
+                child: content,
+              ),
+      ),
+    );
+
+    if (!glass) return innerCard;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Radii.xl),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: innerCard,
+      ),
     );
   }
 }

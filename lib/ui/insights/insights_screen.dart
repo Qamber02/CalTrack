@@ -125,6 +125,7 @@ class _WeightLogCard extends ConsumerWidget {
     final TextTheme textTheme = context.text;
 
     return AppCard(
+      glass: true,
       child: logsAsync.when(
         loading: () => const SizedBox(
           height: 120,
@@ -238,6 +239,7 @@ class _WeeklyTrendCard extends StatelessWidget {
     final TextTheme textTheme = context.text;
 
     return AppCard(
+      glass: true,
       child: trendAsync.when(
         loading: () => const SizedBox(
           height: 200,
